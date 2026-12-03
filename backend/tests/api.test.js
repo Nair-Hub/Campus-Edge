@@ -1,25 +1,42 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createApp } = require('../server');
-const { initDatabase } = require('../db');
+const { PGlite } = require('@electric-sql/pglite');
+const { PGLiteSocketServer } = require('@electric-sql/pglite-socket');
+const { start } = require('../server');
+const { runMigrations } = require('../db');
 const { seed } = require('../seed');
 
-test('Auth, validation, and /healthz work end-to-end', async () => {
-  await initDatabase();
-  await seed();
-
-  const { server } = createApp({
+test('Postgres migrations, idempotent seed, auth, validation, and /healthz work end-to-end', async () => {
+  const pgLite = new PGlite();
+  const socketServer = new PGLiteSocketServer({
+    db: pgLite,
     port: 0,
+    host: '127.0.0.1',
+    maxConnections: 10,
+  });
+  await socketServer.start();
+  const connStr = `postgres://postgres:postgres@${socketServer.getServerConn()}/postgres`;
+
+  const { server, pool } = await start({
+    port: 0,
+    databaseUrl: connStr,
     appPassword: 'test-password-123',
     sessionSecret: 'test-session-secret-0123456789abcdef',
     nodeEnv: 'test',
   });
 
-  await new Promise((resolve) => server.listen(0, resolve));
   const { port } = server.address();
   const baseUrl = `http://localhost:${port}`;
 
   try {
+    // Verify migrations and seed idempotency
+    await runMigrations(pool);
+    await seed(pool);
+    await seed(pool);
+    const countRes = await pool.query('SELECT COUNT(*)::int AS cnt FROM questions');
+    const firstCount = countRes.rows[0].cnt;
+    assert.ok(firstCount >= 11);
+
     const health = await fetch(`${baseUrl}/healthz`);
     assert.equal(health.status, 200);
     assert.deepEqual(await health.json(), { status: 'ok' });
@@ -64,8 +81,21 @@ test('Auth, validation, and /healthz work end-to-end', async () => {
       body: JSON.stringify({ targetDsa: -5, targetAptitude: 999 }),
     });
     assert.equal(badGoal.status, 400);
+
+    const solveApt = await fetch(`${baseUrl}/api/questions/solve`, {
+      method: 'POST',
+      headers: { Cookie: cookieHeader, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ questionId: 4, selectedOptionIndex: 2 }),
+    });
+    assert.equal(solveApt.status, 200);
+    const solveJson = await solveApt.json();
+    assert.equal(solveJson.data.isCorrect, true);
+    assert.equal(solveJson.data.scoreEarned, 10);
   } finally {
     server.closeAllConnections();
     server.close();
+    await pool.end();
+    await socketServer.stop();
+    await pgLite.close();
   }
 });

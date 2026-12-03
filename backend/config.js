@@ -38,11 +38,14 @@ function getConfig(overrides = {}) {
     throw new Error('PORT must be a valid TCP port number.');
   }
 
+  const databaseUrl = overrides.databaseUrl ?? env.DATABASE_URL;
   const appPassword = overrides.appPassword ?? env.APP_PASSWORD;
   const sessionSecret = overrides.sessionSecret ?? env.SESSION_SECRET;
-  const databaseUrl = overrides.databaseUrl ?? env.DATABASE_URL ?? '';
   const nodeEnv = overrides.nodeEnv ?? env.NODE_ENV ?? 'development';
 
+  if (!databaseUrl) {
+    throw new Error('DATABASE_URL environment variable is required.');
+  }
   if (!appPassword) {
     throw new Error('APP_PASSWORD environment variable is required.');
   }

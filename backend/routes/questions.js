@@ -1,4 +1,3 @@
-const { readDb, writeDb } = require('../db');
 const { runCodeAgainstTests } = require('../runner');
 const { evaluateGoalAndStreak } = require('../streak');
 const { HttpError, getTodayStr, parseBody, parseOptions, sendJson } = require('../utils');
@@ -6,68 +5,75 @@ const { HttpError, getTodayStr, parseBody, parseOptions, sendJson } = require('.
 const ALLOWED_LANGUAGES = new Set(['python', 'javascript', 'java', 'cpp', 'c']);
 const MAX_CODE_BYTES = 64 * 1024;
 
-function formatQuestion(q) {
+function formatQuestion(q, solvedIds = new Set()) {
   const testCases = parseOptions(q.test_cases);
   return {
     ...q,
     options: parseOptions(q.options),
     test_cases: testCases.filter((tc) => !tc.hidden),
     totalTestCases: testCases.length,
+    isSolved: solvedIds.has(q.id),
   };
 }
 
-function registerQuestionRoutes(router, { solveRateLimiter } = {}) {
+function registerQuestionRoutes(router, pool, { solveRateLimiter } = {}) {
   router.get('/api/questions/recommendations', async (req, res) => {
-    const db = readDb();
-    const today = getTodayStr();
-    const user = db.users[0];
+    const userRes = await pool.query('SELECT * FROM users ORDER BY id ASC LIMIT 1');
+    const user = userRes.rows[0];
     if (!user) return sendJson(res, 404, { error: 'User not found' });
 
-    const recs = (db.ai_recommendations || []).filter(
-      (r) => r.user_id === user.id && r.generated_date === today
+    const solvedRes = await pool.query(
+      'SELECT DISTINCT question_id FROM submissions WHERE user_id = $1 AND is_correct = TRUE',
+      [user.id]
     );
+    const solvedIds = new Set(solvedRes.rows.map((r) => r.question_id));
 
-    const result = recs
-      .map((r) => {
-        const q = db.questions.find((item) => item.id === r.question_id);
-        if (!q) return null;
-        return {
-          rec_id: r.id,
-          recommendation_reason: r.recommendation_reason,
-          is_completed: r.is_completed,
-          ...formatQuestion(q),
-        };
-      })
-      .filter(Boolean);
+    const qRes = await pool.query('SELECT * FROM questions ORDER BY id ASC LIMIT 5');
+    const result = qRes.rows.map((q) => ({
+      recommendation_reason: 'Recommended practice',
+      is_completed: solvedIds.has(q.id),
+      ...formatQuestion(q, solvedIds),
+    }));
 
     return sendJson(res, 200, { success: true, data: result });
   });
 
   router.get('/api/questions', async (req, res, { query }) => {
-    const db = readDb();
-    const category = query.category;
-    const difficulty = query.difficulty;
-    const search =
-      query.search && query.search !== 'undefined' ? query.search.toLowerCase() : '';
+    const userRes = await pool.query('SELECT id FROM users ORDER BY id ASC LIMIT 1');
+    const userId = userRes.rows[0]?.id;
 
-    let list = [...db.questions];
+    const solvedIds = new Set();
+    if (userId) {
+      const solvedRes = await pool.query(
+        'SELECT DISTINCT question_id FROM submissions WHERE user_id = $1 AND is_correct = TRUE',
+        [userId]
+      );
+      for (const row of solvedRes.rows) solvedIds.add(row.question_id);
+    }
 
-    if (category && category !== 'ALL') {
-      list = list.filter((q) => q.category === category);
+    const conditions = [];
+    const params = [];
+
+    if (query.category && query.category !== 'ALL') {
+      params.push(query.category);
+      conditions.push(`category = $${params.length}`);
     }
-    if (difficulty && difficulty !== 'ALL') {
-      list = list.filter((q) => q.difficulty === difficulty);
+    if (query.difficulty && query.difficulty !== 'ALL') {
+      params.push(query.difficulty);
+      conditions.push(`difficulty = $${params.length}`);
     }
-    if (search) {
-      list = list.filter(
-        (q) =>
-          q.title.toLowerCase().includes(search) ||
-          q.sub_topic.toLowerCase().includes(search) ||
-          (q.company_tags || '').toLowerCase().includes(search)
+    if (query.search && query.search !== 'undefined' && query.search.trim() !== '') {
+      params.push(`%${query.search.trim().toLowerCase()}%`);
+      const idx = params.length;
+      conditions.push(
+        `(LOWER(title) LIKE $${idx} OR LOWER(sub_topic) LIKE $${idx} OR LOWER(company_tags) LIKE $${idx})`
       );
     }
 
-    const formatted = list.map(formatQuestion);
+    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+    const qRes = await pool.query(`SELECT * FROM questions ${whereClause} ORDER BY id ASC`, params);
+    const formatted = qRes.rows.map((q) => formatQuestion(q, solvedIds));
+
     return sendJson(res, 200, { success: true, data: formatted });
   });
 
@@ -90,12 +96,13 @@ function registerQuestionRoutes(router, { solveRateLimiter } = {}) {
       throw new HttpError(400, 'questionId must be a positive integer');
     }
 
-    const db = readDb();
     const today = getTodayStr();
-    const user = db.users[0];
+    const userRes = await pool.query('SELECT * FROM users ORDER BY id ASC LIMIT 1');
+    const user = userRes.rows[0];
     if (!user) return sendJson(res, 404, { error: 'User not found' });
 
-    const question = db.questions.find((q) => q.id === questionId);
+    const qRes = await pool.query('SELECT * FROM questions WHERE id = $1', [questionId]);
+    const question = qRes.rows[0];
     if (!question) return sendJson(res, 404, { error: 'Question not found' });
 
     let isCorrect = false;
@@ -103,6 +110,7 @@ function registerQuestionRoutes(router, { solveRateLimiter } = {}) {
     let testResults = [];
     let compileError = null;
     let totalRuntimeMs = 0;
+    let languageUsed = null;
 
     if (question.category === 'DSA') {
       const language = typeof body.language === 'string' ? body.language.toLowerCase() : '';
@@ -116,6 +124,7 @@ function registerQuestionRoutes(router, { solveRateLimiter } = {}) {
         throw new HttpError(400, 'submittedCode exceeds 64 KB limit');
       }
 
+      languageUsed = language;
       const testCases = parseOptions(question.test_cases);
       const dsaResult = await runCodeAgainstTests(language, body.submittedCode, testCases);
       isCorrect = dsaResult.isCorrect;
@@ -145,82 +154,93 @@ function registerQuestionRoutes(router, { solveRateLimiter } = {}) {
       }
     }
 
-    if (!db.submissions) db.submissions = [];
-    const alreadySolvedEver = db.submissions.some(
-      (s) => s.user_id === user.id && s.question_id === question.id && s.is_correct === 1
+    const priorEverRes = await pool.query(
+      'SELECT 1 FROM submissions WHERE user_id = $1 AND question_id = $2 AND is_correct = TRUE LIMIT 1',
+      [user.id, question.id]
     );
-    const alreadySolvedToday = db.submissions.some(
-      (s) =>
-        s.user_id === user.id &&
-        s.question_id === question.id &&
-        s.is_correct === 1 &&
-        s.solved_date === today
+    const alreadySolvedEver = priorEverRes.rows.length > 0;
+
+    const priorTodayRes = await pool.query(
+      'SELECT 1 FROM submissions WHERE user_id = $1 AND question_id = $2 AND is_correct = TRUE AND solved_date = $3 LIMIT 1',
+      [user.id, question.id, today]
     );
+    const alreadySolvedToday = priorTodayRes.rows.length > 0;
 
     const scoreEarned = isCorrect && !alreadySolvedEver ? question.points || 10 : 0;
 
-    db.submissions.push({
-      id: db.submissions.length + 1,
-      user_id: user.id,
-      question_id: question.id,
-      submitted_code: typeof body.submittedCode === 'string' ? body.submittedCode : null,
-      selected_option_index:
+    await pool.query(
+      `INSERT INTO submissions (
+        user_id, question_id, language, submitted_code, selected_option_index,
+        is_correct, execution_time_ms, score_earned, solved_date
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [
+        user.id,
+        question.id,
+        languageUsed,
+        typeof body.submittedCode === 'string' ? body.submittedCode : null,
         body.selectedOptionIndex !== undefined && body.selectedOptionIndex !== null
           ? Number(body.selectedOptionIndex)
           : null,
-      is_correct: isCorrect ? 1 : 0,
-      execution_time_ms: totalRuntimeMs,
-      score_earned: scoreEarned,
-      solved_date: today,
-      created_at: new Date().toISOString(),
-    });
+        isCorrect,
+        totalRuntimeMs,
+        scoreEarned,
+        today,
+      ]
+    );
 
     let streakIncremented = false;
 
     if (isCorrect) {
-      const rec = (db.ai_recommendations || []).find(
-        (r) => r.user_id === user.id && r.question_id === question.id && r.generated_date === today
+      const goalInsert = await pool.query(
+        `INSERT INTO daily_goals (user_id, date, target_dsa_count, target_aptitude_count)
+         VALUES ($1, $2, 2, 5)
+         ON CONFLICT (user_id, date) DO NOTHING`,
+        [user.id, today]
       );
-      if (rec) rec.is_completed = 1;
-
-      let goal = db.daily_goals.find((g) => g.user_id === user.id && g.date === today);
-      if (!goal) {
-        goal = {
-          id: db.daily_goals.length + 1,
-          user_id: user.id,
-          date: today,
-          target_dsa_count: 2,
-          target_aptitude_count: 5,
-          completed_dsa_count: 0,
-          completed_aptitude_count: 0,
-          is_completed: 0,
-        };
-        db.daily_goals.push(goal);
-      }
+      void goalInsert;
 
       if (!alreadySolvedToday) {
-        if (question.category === 'DSA') {
-          goal.completed_dsa_count += 1;
-        } else {
-          goal.completed_aptitude_count += 1;
-        }
+        const col =
+          question.category === 'DSA' ? 'completed_dsa_count' : 'completed_aptitude_count';
+        await pool.query(
+          `UPDATE daily_goals SET ${col} = ${col} + 1 WHERE user_id = $1 AND date = $2`,
+          [user.id, today]
+        );
       }
 
+      const goalRes = await pool.query(
+        'SELECT * FROM daily_goals WHERE user_id = $1 AND date = $2',
+        [user.id, today]
+      );
+      const goal = goalRes.rows[0];
       const streakResult = evaluateGoalAndStreak({ user, goal, todayStr: today });
-      goal.is_completed = streakResult.isGoalCompleted ? 1 : 0;
+
+      await pool.query('UPDATE daily_goals SET is_completed = $1 WHERE id = $2', [
+        streakResult.isGoalCompleted,
+        goal.id,
+      ]);
+      await pool.query(
+        'UPDATE users SET current_streak = $1, best_streak = $2, last_completed_date = $3 WHERE id = $4',
+        [
+          streakResult.currentStreak,
+          streakResult.bestStreak,
+          streakResult.lastCompletedDate,
+          user.id,
+        ]
+      );
       user.current_streak = streakResult.currentStreak;
-      user.best_streak = streakResult.bestStreak;
-      user.last_completed_date = streakResult.lastCompletedDate;
       streakIncremented = streakResult.streakIncremented;
     }
 
-    writeDb(db);
-
-    const userCorrectSubs = db.submissions.filter(
-      (s) => s.user_id === user.id && s.is_correct === 1
+    const scoreRes = await pool.query(
+      'SELECT COALESCE(SUM(score_earned), 0)::int AS total_score FROM submissions WHERE user_id = $1 AND is_correct = TRUE',
+      [user.id]
     );
-    const totalScore = userCorrectSubs.reduce((sum, s) => sum + (s.score_earned || 0), 0);
-    const todayGoal = db.daily_goals.find((g) => g.user_id === user.id && g.date === today);
+    const todayGoalRes = await pool.query(
+      'SELECT * FROM daily_goals WHERE user_id = $1 AND date = $2',
+      [user.id, today]
+    );
+    const todayGoal = todayGoalRes.rows[0];
 
     return sendJson(res, 200, {
       success: true,
@@ -234,7 +254,7 @@ function registerQuestionRoutes(router, { solveRateLimiter } = {}) {
         streakIncremented,
         currentStreak: user.current_streak,
         scoreEarned,
-        totalScore,
+        totalScore: scoreRes.rows[0].total_score,
         dailyGoalStatus: {
           completedDsa: todayGoal?.completed_dsa_count || 0,
           targetDsa: todayGoal?.target_dsa_count || 2,

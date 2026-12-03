@@ -1,19 +1,7 @@
-const { readDb, writeDb, initDatabase } = require('./db');
+const { loadDotEnv } = require('./config');
+const { createPool, runMigrations } = require('./db');
 const { getTodayStr } = require('./utils');
 const { DSA_PROBLEMS } = require('./problems/dsaProblems');
-
-const DEFAULT_USER = {
-  id: 1,
-  username: 'student',
-  full_name: 'CampusEdge Learner',
-  email: 'learner@campusedge.local',
-  target_role: 'Software Development Engineer',
-  target_companies: 'Google, Amazon, Microsoft, TCS, Infosys',
-  current_streak: 0,
-  best_streak: 0,
-  last_completed_date: null,
-  created_at: new Date().toISOString(),
-};
 
 const APTITUDE_AND_REASONING_QUESTIONS = [
   {
@@ -24,7 +12,7 @@ const APTITUDE_AND_REASONING_QUESTIONS = [
     difficulty: 'Easy',
     description:
       'A trader buys an article for Rs. 800 and sells it for Rs. 960. Find the profit percentage earned by the trader.',
-    options: JSON.stringify(['15%', '18%', '20%', '25%']),
+    options: ['15%', '18%', '20%', '25%'],
     correct_option_index: 2,
     solution_explanation:
       'Profit = Selling Price - Cost Price = 960 - 800 = 160.\nProfit % = (160 / 800) * 100 = 20%.',
@@ -39,7 +27,7 @@ const APTITUDE_AND_REASONING_QUESTIONS = [
     difficulty: 'Medium',
     description:
       'A train 150 meters long is running at a speed of 54 km/hr. In how many seconds will it pass a telegraph post standing by the railway track?',
-    options: JSON.stringify(['8 seconds', '10 seconds', '12 seconds', '15 seconds']),
+    options: ['8 seconds', '10 seconds', '12 seconds', '15 seconds'],
     correct_option_index: 1,
     solution_explanation:
       'Speed = 54 * (5 / 18) = 15 m/s.\nTime = Distance / Speed = 150 / 15 = 10 seconds.',
@@ -54,7 +42,7 @@ const APTITUDE_AND_REASONING_QUESTIONS = [
     difficulty: 'Medium',
     description:
       'A can complete a work in 12 days. B is 60% more efficient than A. How many days will B alone take to finish the same work?',
-    options: JSON.stringify(['6.5 days', '7.5 days', '8 days', '9.5 days']),
+    options: ['6.5 days', '7.5 days', '8 days', '9.5 days'],
     correct_option_index: 1,
     solution_explanation:
       'Efficiency ratio A : B = 100 : 160 = 5 : 8.\nTime ratio A : B = 8 : 5.\nSince 8 units = 12 days, 1 unit = 1.5 days.\nB takes 5 * 1.5 = 7.5 days.',
@@ -69,12 +57,12 @@ const APTITUDE_AND_REASONING_QUESTIONS = [
     difficulty: 'Medium',
     description:
       'Statements:\n1. All cars are vehicles.\n2. Some vehicles are electric.\n\nConclusions:\nI. Some cars are electric.\nII. Some electric items are vehicles.\n\nWhich of the conclusions logically follow?',
-    options: JSON.stringify([
+    options: [
       'Only conclusion I follows',
       'Only conclusion II follows',
       'Both I and II follow',
       'Neither follows',
-    ]),
+    ],
     correct_option_index: 1,
     solution_explanation:
       'From Statement 2 ("Some vehicles are electric"), conversion gives "Some electric items are vehicles" (Conclusion II).\nNo statement forces an overlap between cars and electric vehicles, so Conclusion I does not follow.',
@@ -88,7 +76,7 @@ const APTITUDE_AND_REASONING_QUESTIONS = [
     sub_topic: 'Number Series',
     difficulty: 'Easy',
     description: 'Find the next number in the given sequence: 4, 9, 19, 39, 79, ?',
-    options: JSON.stringify(['119', '149', '159', '169']),
+    options: ['119', '149', '159', '169'],
     correct_option_index: 2,
     solution_explanation:
       'Each term is 2 * previous + 1:\n4*2+1=9, 9*2+1=19, 19*2+1=39, 39*2+1=79, 79*2+1 = 159.',
@@ -103,7 +91,7 @@ const APTITUDE_AND_REASONING_QUESTIONS = [
     difficulty: 'Medium',
     description:
       'What is the probability of drawing a face card (Jack, Queen, or King) from a standard deck of 52 cards?',
-    options: JSON.stringify(['1/13', '2/13', '3/13', '4/13']),
+    options: ['1/13', '2/13', '3/13', '4/13'],
     correct_option_index: 2,
     solution_explanation:
       'A standard 52-card deck has 4 suits with 3 face cards each (4 * 3 = 12 face cards).\nProbability = 12 / 52 = 3/13.',
@@ -117,7 +105,7 @@ const APTITUDE_AND_REASONING_QUESTIONS = [
     sub_topic: 'Number Series',
     difficulty: 'Easy',
     description: 'Find the next number in the series: 2, 6, 12, 20, 30, ?',
-    options: JSON.stringify(['40', '42', '44', '48']),
+    options: ['40', '42', '44', '48'],
     correct_option_index: 1,
     solution_explanation:
       'Consecutive differences are 4, 6, 8, 10 (increasing by 2).\nNext difference is 12, so 30 + 12 = 42.',
@@ -129,7 +117,6 @@ const APTITUDE_AND_REASONING_QUESTIONS = [
 const ALL_QUESTIONS = [
   ...DSA_PROBLEMS.map((p) => ({
     ...p,
-    test_cases: JSON.stringify(p.test_cases),
     options: null,
     correct_option_index: null,
     solution_explanation: null,
@@ -145,53 +132,96 @@ const ALL_QUESTIONS = [
   })),
 ];
 
-async function seed() {
-  await initDatabase();
-  const db = readDb();
+async function seed(pool) {
+  await pool.query(
+    `INSERT INTO users (username, full_name, email, target_role, target_companies)
+     VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (username) DO NOTHING`,
+    [
+      'student',
+      'CampusEdge Learner',
+      'learner@campusedge.local',
+      'Software Development Engineer',
+      'Google, Amazon, Microsoft, TCS, Infosys',
+    ]
+  );
 
-  if (!Array.isArray(db.users) || db.users.length === 0) {
-    db.users = [DEFAULT_USER];
-  }
-
-  const user = db.users[0];
+  const userRes = await pool.query('SELECT id FROM users ORDER BY id ASC LIMIT 1');
+  const userId = userRes.rows[0].id;
   const today = getTodayStr();
 
-  if (!Array.isArray(db.daily_goals)) db.daily_goals = [];
-  const hasTodayGoal = db.daily_goals.some((g) => g.user_id === user.id && g.date === today);
-  if (!hasTodayGoal) {
-    db.daily_goals.push({
-      id: db.daily_goals.length + 1,
-      user_id: user.id,
-      date: today,
-      target_dsa_count: 2,
-      target_aptitude_count: 5,
-      completed_dsa_count: 0,
-      completed_aptitude_count: 0,
-      is_completed: 0,
-    });
-  }
+  await pool.query(
+    `INSERT INTO daily_goals (user_id, date, target_dsa_count, target_aptitude_count)
+     VALUES ($1, $2, 2, 5)
+     ON CONFLICT (user_id, date) DO NOTHING`,
+    [userId, today]
+  );
 
-  if (!Array.isArray(db.questions)) db.questions = [];
   for (const q of ALL_QUESTIONS) {
-    const idx = db.questions.findIndex((existing) => existing.id === q.id);
-    if (idx === -1) {
-      db.questions.push(q);
-    } else {
-      db.questions[idx] = q;
-    }
+    await pool.query(
+      `INSERT INTO questions (
+        id, title, category, sub_topic, difficulty, description,
+        starter_code_py, starter_code_js, starter_code_java, starter_code_cpp, starter_code_c,
+        test_cases, options, correct_option_index, solution_explanation, company_tags, points
+      )
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13::jsonb, $14, $15, $16, $17)
+      ON CONFLICT (id) DO UPDATE SET
+        title = EXCLUDED.title,
+        category = EXCLUDED.category,
+        sub_topic = EXCLUDED.sub_topic,
+        difficulty = EXCLUDED.difficulty,
+        description = EXCLUDED.description,
+        starter_code_py = EXCLUDED.starter_code_py,
+        starter_code_js = EXCLUDED.starter_code_js,
+        starter_code_java = EXCLUDED.starter_code_java,
+        starter_code_cpp = EXCLUDED.starter_code_cpp,
+        starter_code_c = EXCLUDED.starter_code_c,
+        test_cases = EXCLUDED.test_cases,
+        options = EXCLUDED.options,
+        correct_option_index = EXCLUDED.correct_option_index,
+        solution_explanation = EXCLUDED.solution_explanation,
+        company_tags = EXCLUDED.company_tags,
+        points = EXCLUDED.points`,
+      [
+        q.id,
+        q.title,
+        q.category,
+        q.sub_topic,
+        q.difficulty,
+        q.description,
+        q.starter_code_py,
+        q.starter_code_js,
+        q.starter_code_java,
+        q.starter_code_cpp,
+        q.starter_code_c,
+        q.test_cases ? JSON.stringify(q.test_cases) : null,
+        q.options ? JSON.stringify(q.options) : null,
+        q.correct_option_index,
+        q.solution_explanation,
+        q.company_tags || '',
+        q.points || 10,
+      ]
+    );
   }
 
-  if (!Array.isArray(db.submissions)) db.submissions = [];
-  if (!Array.isArray(db.ai_recommendations)) db.ai_recommendations = [];
-
-  writeDb(db);
+  await pool.query(
+    `SELECT setval(pg_get_serial_sequence('questions', 'id'), COALESCE((SELECT MAX(id) FROM questions), 1))`
+  );
 }
 
 if (require.main === module) {
-  seed()
-    .then(() => process.exit(0))
+  loadDotEnv();
+  const pool = createPool(process.env.DATABASE_URL);
+  runMigrations(pool)
+    .then(() => seed(pool))
+    .then(() => pool.end())
+    .then(() => {
+      process.stdout.write('Database migration and seed complete.\n');
+      process.exit(0);
+    })
     .catch((err) => {
       process.stderr.write(`Seed failed: ${err.message}\n`);
+      pool.end().catch(() => {});
       process.exit(1);
     });
 }

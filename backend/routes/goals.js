@@ -1,8 +1,7 @@
-const { readDb, writeDb } = require('../db');
 const { evaluateGoalAndStreak } = require('../streak');
 const { HttpError, getTodayStr, parseBody, sendJson } = require('../utils');
 
-function registerGoalRoutes(router) {
+function registerGoalRoutes(router, pool) {
   router.post('/api/goals/update', async (req, res) => {
     const body = await parseBody(req);
     const targetDsa = Number(body.targetDsa);
@@ -22,38 +21,42 @@ function registerGoalRoutes(router) {
       );
     }
 
-    const db = readDb();
     const today = getTodayStr();
-    const user = db.users[0];
+    const userRes = await pool.query('SELECT * FROM users ORDER BY id ASC LIMIT 1');
+    const user = userRes.rows[0];
     if (!user) return sendJson(res, 404, { error: 'User not found' });
 
-    let goal = db.daily_goals.find((g) => g.user_id === user.id && g.date === today);
-
-    if (goal) {
-      goal.target_dsa_count = targetDsa;
-      goal.target_aptitude_count = targetAptitude;
-    } else {
-      goal = {
-        id: db.daily_goals.length + 1,
-        user_id: user.id,
-        date: today,
-        target_dsa_count: targetDsa,
-        target_aptitude_count: targetAptitude,
-        completed_dsa_count: 0,
-        completed_aptitude_count: 0,
-        is_completed: 0,
-      };
-      db.daily_goals.push(goal);
-    }
+    const goalRes = await pool.query(
+      `INSERT INTO daily_goals (user_id, date, target_dsa_count, target_aptitude_count)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (user_id, date) DO UPDATE SET
+         target_dsa_count = EXCLUDED.target_dsa_count,
+         target_aptitude_count = EXCLUDED.target_aptitude_count
+       RETURNING *`,
+      [user.id, today, targetDsa, targetAptitude]
+    );
+    const goal = goalRes.rows[0];
 
     const streakResult = evaluateGoalAndStreak({ user, goal, todayStr: today });
-    goal.is_completed = streakResult.isGoalCompleted ? 1 : 0;
-    user.current_streak = streakResult.currentStreak;
-    user.best_streak = streakResult.bestStreak;
-    user.last_completed_date = streakResult.lastCompletedDate;
+    const updatedGoalRes = await pool.query(
+      'UPDATE daily_goals SET is_completed = $1 WHERE id = $2 RETURNING *',
+      [streakResult.isGoalCompleted, goal.id]
+    );
+    await pool.query(
+      'UPDATE users SET current_streak = $1, best_streak = $2, last_completed_date = $3 WHERE id = $4',
+      [
+        streakResult.currentStreak,
+        streakResult.bestStreak,
+        streakResult.lastCompletedDate,
+        user.id,
+      ]
+    );
 
-    writeDb(db);
-    return sendJson(res, 200, { success: true, message: 'Daily target updated.', goal });
+    return sendJson(res, 200, {
+      success: true,
+      message: 'Daily target updated.',
+      goal: updatedGoalRes.rows[0],
+    });
   });
 }
 

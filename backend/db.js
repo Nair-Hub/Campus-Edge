@@ -1,40 +1,31 @@
 const fs = require('fs');
 const path = require('path');
+const { Pool } = require('pg');
 
-const dataFilePath = path.resolve(__dirname, 'placement_prep_db.json');
+const schemaPath = path.resolve(__dirname, 'schema.sql');
 
-const emptyDb = () => ({
-  users: [],
-  daily_goals: [],
-  questions: [],
-  submissions: [],
-  ai_recommendations: [],
-});
-
-const readDb = () => {
-  if (!fs.existsSync(dataFilePath)) {
-    const initial = emptyDb();
-    fs.writeFileSync(dataFilePath, JSON.stringify(initial, null, 2), 'utf-8');
-    return initial;
+function createPool(databaseUrl) {
+  if (!databaseUrl) {
+    throw new Error('DATABASE_URL is required to create a PostgreSQL pool.');
   }
-  try {
-    const raw = fs.readFileSync(dataFilePath, 'utf-8');
-    return JSON.parse(raw);
-  } catch {
-    return emptyDb();
-  }
-};
 
-const writeDb = (data) => {
-  fs.writeFileSync(dataFilePath, JSON.stringify(data, null, 2), 'utf-8');
-};
+  const useSsl =
+    databaseUrl.includes('sslmode=require') ||
+    process.env.PGSSLMODE === 'require' ||
+    process.env.DATABASE_SSL === 'true';
 
-const initDatabase = async () => {
-  readDb();
-};
+  return new Pool({
+    connectionString: databaseUrl,
+    ssl: useSsl ? { rejectUnauthorized: false } : undefined,
+  });
+}
+
+async function runMigrations(pool) {
+  const schemaSql = fs.readFileSync(schemaPath, 'utf-8');
+  await pool.query(schemaSql);
+}
 
 module.exports = {
-  readDb,
-  writeDb,
-  initDatabase,
+  createPool,
+  runMigrations,
 };

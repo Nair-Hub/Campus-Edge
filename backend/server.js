@@ -1,6 +1,6 @@
 const http = require('http');
 const { getConfig } = require('./config');
-const { initDatabase } = require('./db');
+const { createPool, runMigrations } = require('./db');
 const { seed } = require('./seed');
 const { createRouter } = require('./router');
 const { isAuthenticated } = require('./auth');
@@ -14,22 +14,28 @@ const { registerQuestionRoutes } = require('./routes/questions');
 
 function createApp(configOverrides = {}) {
   const config = getConfig(configOverrides);
+  const pool = configOverrides.pool || createPool(config.databaseUrl);
   const router = createRouter();
   const solveRateLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 20 });
 
   router.get(
     '/healthz',
     async (req, res) => {
-      return sendJson(res, 200, { status: 'ok' });
+      try {
+        await pool.query('SELECT 1');
+        return sendJson(res, 200, { status: 'ok' });
+      } catch {
+        return sendJson(res, 503, { status: 'error', error: 'Database unavailable' });
+      }
     },
     { public: true }
   );
 
   registerAuthRoutes(router, config);
-  registerUserRoutes(router);
-  registerDashboardRoutes(router);
-  registerGoalRoutes(router);
-  registerQuestionRoutes(router, { solveRateLimiter });
+  registerUserRoutes(router, pool);
+  registerDashboardRoutes(router, pool);
+  registerGoalRoutes(router, pool);
+  registerQuestionRoutes(router, pool, { solveRateLimiter });
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -51,18 +57,18 @@ function createApp(configOverrides = {}) {
     }
   });
 
-  return { server, config };
+  return { server, config, pool };
 }
 
 async function start(configOverrides = {}) {
-  const { server, config } = createApp(configOverrides);
-  await initDatabase();
-  await seed();
+  const { server, config, pool } = createApp(configOverrides);
+  await runMigrations(pool);
+  await seed(pool);
   await new Promise((resolve) => {
     server.listen(config.port, resolve);
   });
   process.stdout.write(`CampusEdge server listening on http://localhost:${config.port}\n`);
-  return { server, config };
+  return { server, config, pool };
 }
 
 if (require.main === module) {

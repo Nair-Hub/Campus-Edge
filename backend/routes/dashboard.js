@@ -1,36 +1,44 @@
-const { readDb, writeDb } = require('../db');
 const { getEffectiveStreak } = require('../streak');
 const { getTodayStr, sendJson } = require('../utils');
 
-function registerDashboardRoutes(router) {
+function registerDashboardRoutes(router, pool) {
   router.get('/api/dashboard/stats', async (req, res) => {
-    const db = readDb();
     const today = getTodayStr();
-    const user = db.users[0];
+    const userRes = await pool.query('SELECT * FROM users ORDER BY id ASC LIMIT 1');
+    const user = userRes.rows[0];
     if (!user) return sendJson(res, 404, { error: 'User not found' });
 
     const effectiveStreak = getEffectiveStreak(user, today);
     if (effectiveStreak !== user.current_streak) {
+      await pool.query('UPDATE users SET current_streak = $1 WHERE id = $2', [
+        effectiveStreak,
+        user.id,
+      ]);
       user.current_streak = effectiveStreak;
-      writeDb(db);
     }
 
-    let goal = db.daily_goals.find((g) => g.user_id === user.id && g.date === today);
+    let goalRes = await pool.query(
+      'SELECT * FROM daily_goals WHERE user_id = $1 AND date = $2',
+      [user.id, today]
+    );
+    let goal = goalRes.rows[0];
 
     if (!goal) {
-      const prev = db.daily_goals[db.daily_goals.length - 1];
-      goal = {
-        id: db.daily_goals.length + 1,
-        user_id: user.id,
-        date: today,
-        target_dsa_count: prev ? prev.target_dsa_count : 2,
-        target_aptitude_count: prev ? prev.target_aptitude_count : 5,
-        completed_dsa_count: 0,
-        completed_aptitude_count: 0,
-        is_completed: 0,
-      };
-      db.daily_goals.push(goal);
-      writeDb(db);
+      const prevRes = await pool.query(
+        'SELECT target_dsa_count, target_aptitude_count FROM daily_goals WHERE user_id = $1 ORDER BY date DESC LIMIT 1',
+        [user.id]
+      );
+      const prev = prevRes.rows[0];
+      const targetDsa = prev ? prev.target_dsa_count : 2;
+      const targetApt = prev ? prev.target_aptitude_count : 5;
+
+      const inserted = await pool.query(
+        `INSERT INTO daily_goals (user_id, date, target_dsa_count, target_aptitude_count)
+         VALUES ($1, $2, $3, $4)
+         RETURNING *`,
+        [user.id, today, targetDsa, targetApt]
+      );
+      goal = inserted.rows[0];
     }
 
     const dsaProgress =
@@ -39,19 +47,31 @@ function registerDashboardRoutes(router) {
         : 100;
     const aptProgress =
       goal.target_aptitude_count > 0
-        ? Math.min(100, Math.round((goal.completed_aptitude_count / goal.target_aptitude_count) * 100))
+        ? Math.min(
+            100,
+            Math.round((goal.completed_aptitude_count / goal.target_aptitude_count) * 100)
+          )
         : 100;
     const totalTarget = goal.target_dsa_count + goal.target_aptitude_count;
     const totalCompleted = goal.completed_dsa_count + goal.completed_aptitude_count;
     const overallProgress =
       totalTarget > 0 ? Math.min(100, Math.round((totalCompleted / totalTarget) * 100)) : 0;
 
-    const history = db.daily_goals.filter((g) => g.user_id === user.id).slice(-14);
-    const userSubmissions = (db.submissions || []).filter(
-      (s) => s.user_id === user.id && s.is_correct === 1
+    const historyRes = await pool.query(
+      `SELECT * FROM (
+         SELECT * FROM daily_goals WHERE user_id = $1 ORDER BY date DESC LIMIT 14
+       ) recent ORDER BY date ASC`,
+      [user.id]
     );
-    const solvedIds = new Set(userSubmissions.map((s) => s.question_id));
-    const totalScore = userSubmissions.reduce((sum, s) => sum + (s.score_earned || 0), 0);
+
+    const scoreRes = await pool.query(
+      `SELECT
+         COALESCE(SUM(score_earned), 0)::int AS total_score,
+         COUNT(DISTINCT question_id)::int AS solved_count
+       FROM submissions
+       WHERE user_id = $1 AND is_correct = TRUE`,
+      [user.id]
+    );
 
     return sendJson(res, 200, {
       success: true,
@@ -65,8 +85,8 @@ function registerDashboardRoutes(router) {
           currentStreak: effectiveStreak,
           bestStreak: user.best_streak,
           lastCompletedDate: user.last_completed_date,
-          totalScore,
-          solvedCount: solvedIds.size,
+          totalScore: scoreRes.rows[0].total_score,
+          solvedCount: scoreRes.rows[0].solved_count,
         },
         todayGoal: {
           date: goal.date,
@@ -79,37 +99,29 @@ function registerDashboardRoutes(router) {
           aptProgress,
           overallProgress,
         },
-        history,
+        history: historyRes.rows,
       },
     });
   });
 
   router.post('/api/streak/reset', async (req, res) => {
-    const db = readDb();
     const today = getTodayStr();
-    const user = db.users[0];
+    const userRes = await pool.query('SELECT * FROM users ORDER BY id ASC LIMIT 1');
+    const user = userRes.rows[0];
     if (!user) return sendJson(res, 404, { error: 'User not found' });
 
-    user.current_streak = 0;
-    user.best_streak = 0;
-    user.last_completed_date = null;
-
-    const goal = db.daily_goals.find((g) => g.user_id === user.id && g.date === today);
-    if (goal) {
-      goal.completed_dsa_count = 0;
-      goal.completed_aptitude_count = 0;
-      goal.target_dsa_count = 2;
-      goal.target_aptitude_count = 5;
-      goal.is_completed = 0;
-    }
-
-    db.submissions = [];
-    if (db.ai_recommendations) {
-      db.ai_recommendations.forEach((r) => {
-        r.is_completed = 0;
-      });
-    }
-    writeDb(db);
+    await pool.query(
+      'UPDATE users SET current_streak = 0, best_streak = 0, last_completed_date = NULL WHERE id = $1',
+      [user.id]
+    );
+    await pool.query(
+      `UPDATE daily_goals
+       SET completed_dsa_count = 0, completed_aptitude_count = 0,
+           target_dsa_count = 2, target_aptitude_count = 5, is_completed = FALSE
+       WHERE user_id = $1 AND date = $2`,
+      [user.id, today]
+    );
+    await pool.query('DELETE FROM submissions WHERE user_id = $1', [user.id]);
 
     return sendJson(res, 200, { success: true, message: 'Streak reset to 0 days.' });
   });

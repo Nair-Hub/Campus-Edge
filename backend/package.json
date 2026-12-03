@@ -9,5 +9,11 @@
     "test": "node --test tests/*.test.js",
     "validate:problems": "node scripts/validateProblems.js"
   },
-  "dependencies": {}
+  "dependencies": {
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1",
+    "@electric-sql/pglite-socket": "^0.3.1"
+  }
 }
