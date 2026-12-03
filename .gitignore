@@ -17,9 +17,11 @@ backend/placement_prep_db.json
 .env.production.local
 *.env
 .env*
+!.env.example
 
 # Production / Build outputs
 dist/
+frontend/dist/
 build/
 out/
 .next/
