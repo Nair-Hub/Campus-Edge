@@ -35,7 +35,7 @@ test('Postgres migrations, idempotent seed, auth, validation, and /healthz work 
     await seed(pool);
     const countRes = await pool.query('SELECT COUNT(*)::int AS cnt FROM questions');
     const firstCount = countRes.rows[0].cnt;
-    assert.ok(firstCount >= 11);
+    assert.ok(firstCount >= 46);
 
     const health = await fetch(`${baseUrl}/healthz`);
     assert.equal(health.status, 200);
