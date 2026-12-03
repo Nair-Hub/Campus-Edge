@@ -1,98 +1,111 @@
 import React from 'react';
+import { Award } from 'lucide-react';
 
 export default function AnalyticsView({ stats, user }) {
   const topicStats = stats?.topicStats || [];
   const companyReadiness = stats?.companyReadiness || [];
 
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '24px' }}>
-      <div className="glass-panel" style={{ padding: '24px' }}>
-        <h3 style={{ fontSize: '1.25rem', fontWeight: '800', color: '#fff', marginBottom: '6px' }}>
+    <div className="analytics-layout">
+      <section className="panel" style={{ padding: 'var(--space-5)' }}>
+        <h3 style={{ fontSize: '16px', fontWeight: '600', marginBottom: '4px' }}>
           Topic Accuracy &amp; Completion
         </h3>
-        <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginBottom: '20px' }}>
-          Computed from your actual submission history across sub-topics
+        <p style={{ fontSize: '13px', color: 'var(--text-secondary)', marginBottom: 'var(--space-4)' }}>
+          Calculated from your recorded submissions across each sub-topic.
         </p>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          {topicStats.map((item, idx) => {
-            const pct = item.accuracyPct !== null ? item.accuracyPct : item.completionPct;
-            const label =
-              item.accuracyPct !== null
-                ? `${item.accuracyPct}% Accuracy (${item.correctAttempts}/${item.attempts})`
-                : `${item.solvedQuestions}/${item.totalQuestions} Solved`;
+        {topicStats.length === 0 ? (
+          <p style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
+            No topic data available yet.
+          </p>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+            {topicStats.map((item) => {
+              const pct = item.accuracyPct !== null ? item.accuracyPct : item.completionPct;
+              const label =
+                item.accuracyPct !== null
+                  ? `${item.accuracyPct}% accuracy (${item.correctAttempts}/${item.attempts} attempts)`
+                  : `${item.solvedQuestions}/${item.totalQuestions} solved`;
 
-            return (
-              <div
-                key={idx}
-                style={{
-                  background: 'rgba(255,255,255,0.02)',
-                  border: '1px solid var(--border-color)',
-                  borderRadius: '12px',
-                  padding: '14px',
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <span className={`tag-badge badge-${item.category.toLowerCase()}`}>{item.category}</span>
-                    <span style={{ fontWeight: '700', color: '#fff', fontSize: '0.95rem' }}>{item.subTopic}</span>
+              return (
+                <div
+                  key={`${item.category}-${item.subTopic}`}
+                  style={{
+                    background: 'var(--bg-subtle)',
+                    border: '1px solid var(--border)',
+                    borderRadius: 'var(--radius)',
+                    padding: 'var(--space-3)',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--space-2)', marginBottom: '8px', flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+                      <span className="badge">{item.category}</span>
+                      <span style={{ fontWeight: '600', fontSize: '13px' }}>{item.subTopic}</span>
+                    </div>
+                    <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>{label}</span>
                   </div>
-                  <span style={{ fontWeight: '700', color: 'var(--text-main)', fontSize: '0.85rem' }}>{label}</span>
+                  <div className="progress-track">
+                    <div className="progress-fill" style={{ width: `${pct}%` }} />
+                  </div>
                 </div>
-                <div style={{ background: 'rgba(255,255,255,0.06)', borderRadius: '6px', height: '8px', overflow: 'hidden' }}>
-                  <div style={{ width: `${pct}%`, height: '100%', background: 'var(--dsa-color)', borderRadius: '6px' }} />
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-        <div className="glass-panel glass-panel-glow" style={{ padding: '24px' }}>
-          <h4 style={{ fontSize: '1.1rem', fontWeight: '800', color: '#fff', marginBottom: '8px' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+        <section className="panel" style={{ padding: 'var(--space-5)' }}>
+          <h4 style={{ fontSize: '15px', fontWeight: '600', marginBottom: '4px' }}>
             Target Company Readiness
           </h4>
-          <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '16px' }}>
-            Solved tagged questions divided by total tagged questions
+          <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginBottom: 'var(--space-4)' }}>
+            Formula: solved tagged questions / total tagged questions
           </p>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            {companyReadiness.map((c, i) => (
-              <div
-                key={i}
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  padding: '10px 12px',
-                  background: 'rgba(0,0,0,0.3)',
-                  borderRadius: '10px',
-                }}
-              >
-                <div>
-                  <div style={{ fontWeight: '700', color: '#fff', fontSize: '0.9rem' }}>{c.company}</div>
-                  <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>
-                    {c.solved} / {c.total} questions solved
+          {companyReadiness.length === 0 ? (
+            <p style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
+              No target companies configured.
+            </p>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+              {companyReadiness.map((c) => (
+                <div
+                  key={c.company}
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    padding: '10px 12px',
+                    background: 'var(--bg-subtle)',
+                    border: '1px solid var(--border)',
+                    borderRadius: 'var(--radius)',
+                  }}
+                >
+                  <div>
+                    <div style={{ fontWeight: '600', fontSize: '13px' }}>{c.company}</div>
+                    <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                      {c.solved} / {c.total} solved
+                    </div>
                   </div>
+                  <span className="badge badge-accent">{c.readinessPct}%</span>
                 </div>
-                <span style={{ fontSize: '0.85rem', fontWeight: '800', color: 'var(--accent-gold)' }}>
-                  {c.readinessPct}%
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
+              ))}
+            </div>
+          )}
+        </section>
 
-        <div className="glass-panel" style={{ padding: '24px', textAlign: 'center' }}>
-          <h4 style={{ fontSize: '1.1rem', fontWeight: '800', color: '#fff' }}>Best Streak Record</h4>
-          <div style={{ fontSize: '2rem', fontWeight: '900', color: 'var(--primary-orange)', margin: '6px 0' }}>
-            {user?.bestStreak || 0} DAYS
+        <section className="panel" style={{ padding: 'var(--space-5)', textAlign: 'center' }}>
+          <Award size={24} style={{ color: 'var(--accent)', marginBottom: '8px' }} />
+          <h4 style={{ fontSize: '15px', fontWeight: '600' }}>Best Streak</h4>
+          <div style={{ fontSize: '26px', fontWeight: '700', margin: '4px 0' }}>
+            {user?.bestStreak || 0} days
           </div>
-          <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-            Complete both daily DSA and Aptitude targets to extend your streak.
+          <p style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+            Complete both daily targets consecutively to build your streak.
           </p>
-        </div>
+        </section>
       </div>
     </div>
   );

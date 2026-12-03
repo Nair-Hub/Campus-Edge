@@ -1,26 +1,46 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { AlertCircle, ArrowRight, Calculator, Check, Loader2, SkipForward, X } from 'lucide-react';
 import { submitQuestionSolution } from '../services/api';
 
 export default function AptitudeQuiz({ question, onSolutionSubmitted, onNext }) {
   const [selectedOption, setSelectedOption] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState(null);
+  const [errorMsg, setErrorMsg] = useState('');
+
+  useEffect(() => {
+    setSelectedOption(null);
+    setResult(null);
+    setErrorMsg('');
+  }, [question?.id]);
 
   if (!question) {
     return (
-      <div className="glass-panel" style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>
-        <i className="fa-solid fa-calculator" style={{ fontSize: '3rem', marginBottom: '16px', color: 'var(--aptitude-color)' }}></i>
-        <h2>Select an Aptitude or Reasoning Question to Practice</h2>
-        <button onClick={onNext} className="btn-primary" style={{ marginTop: '20px' }}>Load Random Question</button>
+      <div className="panel" style={{ padding: '40px', textAlign: 'center' }}>
+        <Calculator size={28} style={{ color: 'var(--text-muted)', marginBottom: '12px' }} />
+        <h2 style={{ fontSize: '16px', fontWeight: '600', marginBottom: '6px' }}>
+          No Question Selected
+        </h2>
+        <p style={{ fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '16px' }}>
+          Pick an aptitude or reasoning question from the repository or load one below.
+        </p>
+        <button type="button" onClick={onNext} className="btn btn-primary">
+          Load Question
+        </button>
       </div>
     );
   }
 
   const options = Array.isArray(question.options) ? question.options : [];
 
-  const handleSubmit = async () => {
-    if (selectedOption === null) return;
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (selectedOption === null) {
+      setErrorMsg('Select an option before submitting.');
+      return;
+    }
     setSubmitting(true);
+    setErrorMsg('');
     try {
       const res = await submitQuestionSolution(question.id, null, selectedOption);
       if (res.success) {
@@ -28,159 +48,184 @@ export default function AptitudeQuiz({ question, onSolutionSubmitted, onNext }) 
         if (onSolutionSubmitted) onSolutionSubmitted(res.data);
       }
     } catch (err) {
-      setResult({ isCorrect: false, explanation: err.message });
+      setErrorMsg(err.message || 'Failed to submit answer.');
+    } finally {
+      setSubmitting(false);
     }
-    setSubmitting(false);
   };
 
   return (
-    <div className="glass-panel" style={{ padding: '32px', maxWidth: '840px', margin: '0 auto' }}>
-      
-      {/* Quiz Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <span className={`tag-badge badge-${question.category.toLowerCase()}`}>{question.category}</span>
-          <span style={{ fontWeight: '600', color: 'var(--text-muted)', fontSize: '0.88rem' }}>• {question.sub_topic}</span>
+    <section className="panel" style={{ padding: 'var(--space-6)', maxWidth: '820px', margin: '0 auto' }}>
+      <div className="panel-header" style={{ marginBottom: 'var(--space-4)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
+          <span className="badge">{question.category}</span>
+          <span className={`badge badge-${(question.difficulty || 'easy').toLowerCase()}`}>
+            {question.difficulty}
+          </span>
+          <span style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>
+            {question.sub_topic}
+          </span>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <span className={`tag-badge badge-${question.difficulty.toLowerCase()}`}>{question.difficulty}</span>
-          <button onClick={() => { setSelectedOption(null); setResult(null); onNext && onNext(); }} className="btn-secondary" style={{ padding: '4px 10px', fontSize: '0.8rem' }}>
-             Skip 
-          </button>
-        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            if (onNext) onNext();
+          }}
+          className="btn btn-secondary btn-sm"
+        >
+          <SkipForward size={13} />
+          <span>Next</span>
+        </button>
       </div>
 
-      {/* Question Title & Problem Statement */}
-      <h2 style={{ fontSize: '1.35rem', fontWeight: '800', color: '#fff', marginBottom: '16px', lineHeight: '1.5' }}>
+      <h2 style={{ fontSize: '18px', fontWeight: '600', marginBottom: 'var(--space-3)' }}>
         {question.title}
       </h2>
 
-      <div style={{
-        background: 'rgba(0,0,0,0.3)',
-        padding: '20px',
-        borderRadius: '14px',
-        border: '1px solid var(--border-color)',
-        fontSize: '1rem',
-        lineHeight: '1.6',
-        color: '#e2e8f0',
-        marginBottom: '24px',
-        whiteSpace: 'pre-wrap'
-      }}>
+      <div
+        style={{
+          background: 'var(--bg-subtle)',
+          padding: 'var(--space-4)',
+          borderRadius: 'var(--radius)',
+          border: '1px solid var(--border)',
+          fontSize: '14px',
+          lineHeight: '1.6',
+          marginBottom: 'var(--space-5)',
+          whiteSpace: 'pre-wrap',
+        }}
+      >
         {question.description}
       </div>
 
-      {/* MCQ Options */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '28px' }}>
-        {options.map((opt, idx) => {
-          const isSelected = selectedOption === idx;
-          let optBg = 'rgba(255,255,255,0.03)';
-          let optBorder = 'var(--border-color)';
+      <form onSubmit={handleSubmit}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', marginBottom: 'var(--space-4)' }}>
+          {options.map((opt, idx) => {
+            const isSelected = selectedOption === idx;
+            let borderColor = isSelected ? 'var(--accent)' : 'var(--border)';
+            let bgColor = isSelected ? 'var(--accent-soft)' : 'var(--bg-subtle)';
 
-          if (isSelected) {
-            optBg = 'rgba(0, 245, 212, 0.12)';
-            optBorder = 'var(--accent-cyan)';
-          }
-
-          if (result) {
-            if (idx === question.correct_option_index) {
-              optBg = 'rgba(34, 197, 94, 0.2)';
-              optBorder = '#4ade80';
-            } else if (isSelected && !result.isCorrect) {
-              optBg = 'rgba(239, 68, 68, 0.2)';
-              optBorder = '#f87171';
+            if (result) {
+              if (idx === question.correct_option_index) {
+                borderColor = 'var(--success)';
+                bgColor = 'var(--success-soft)';
+              } else if (isSelected && !result.isCorrect) {
+                borderColor = 'var(--danger)';
+                bgColor = 'var(--danger-soft)';
+              }
             }
-          }
 
-          return (
-            <div
-              key={idx}
-              onClick={() => !result && setSelectedOption(idx)}
-              style={{
-                background: optBg,
-                border: `1px solid ${optBorder}`,
-                borderRadius: '12px',
-                padding: '16px 20px',
-                cursor: result ? 'default' : 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '14px',
-                transition: 'all 0.2s'
-              }}
-            >
-              <div style={{
-                width: '28px',
-                height: '28px',
-                borderRadius: '50%',
-                border: `2px solid ${isSelected ? 'var(--accent-cyan)' : 'var(--border-color)'}`,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontWeight: '700',
-                fontSize: '0.85rem',
-                color: isSelected ? 'var(--accent-cyan)' : 'var(--text-muted)'
-              }}>
-                {String.fromCharCode(65 + idx)}
-              </div>
-              <span style={{ fontSize: '0.98rem', fontWeight: '500', color: '#fff' }}>{opt}</span>
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Submit Button */}
-      {!result ? (
-        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-          <button
-            onClick={handleSubmit}
-            disabled={selectedOption === null || submitting}
-            className="btn-primary"
-            style={{ padding: '12px 28px', fontSize: '1rem' }}
-          >
-            {submitting ? 'Verifying Answer...' : 'Submit Answer'}
-          </button>
-        </div>
-      ) : (
-        /* Instant Feedback & Step-by-Step Explanation Drawer */
-        <div style={{
-          background: result.isCorrect ? 'rgba(34, 197, 94, 0.08)' : 'rgba(239, 68, 68, 0.08)',
-          border: `1px solid ${result.isCorrect ? 'rgba(34, 197, 94, 0.3)' : 'rgba(239, 68, 68, 0.3)'}`,
-          borderRadius: '14px',
-          padding: '24px'
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '12px' }}>
-            <span style={{ fontSize: '1.4rem' }}>{result.isCorrect ? '🎉' : '❌'}</span>
-            <h3 style={{ fontSize: '1.2rem', fontWeight: '800', color: result.isCorrect ? '#4ade80' : '#f87171' }}>
-              {result.isCorrect ? 'Correct Answer!' : 'Incorrect Answer'}
-            </h3>
-          </div>
-
-          {result.streakIncremented && (
-            <div style={{ background: 'rgba(255,107,0,0.2)', border: '1px solid var(--primary-orange)', padding: '10px 14px', borderRadius: '10px', color: '#fff', fontWeight: '700', marginBottom: '16px' }}>
-              🔥 STREAK INCREASED! You reached {result.currentStreak} Days streak!
-            </div>
-          )}
-
-          <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '16px' }}>
-            <h4 style={{ fontSize: '0.95rem', fontWeight: '700', color: 'var(--accent-gold)', marginBottom: '8px' }}>
-              💡 Step-by-Step Solution Breakdown (IndiaBIX Standard):
-            </h4>
-            <div style={{ fontSize: '0.92rem', color: '#cbd5e1', lineHeight: '1.6', whiteSpace: 'pre-wrap', marginBottom: '20px' }}>
-              {question.solution_explanation}
-            </div>
-            
-            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-              <button 
-                onClick={() => { setSelectedOption(null); setResult(null); onNext && onNext(); }} 
-                className="btn-primary" 
-                style={{ padding: '10px 20px', fontSize: '0.95rem' }}
+            return (
+              <button
+                key={idx}
+                type="button"
+                disabled={Boolean(result)}
+                aria-pressed={isSelected}
+                onClick={() => {
+                  setSelectedOption(idx);
+                  setErrorMsg('');
+                }}
+                style={{
+                  width: '100%',
+                  textAlign: 'left',
+                  background: bgColor,
+                  border: `1px solid ${borderColor}`,
+                  borderRadius: 'var(--radius)',
+                  padding: '12px 14px',
+                  cursor: result ? 'default' : 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 'var(--space-3)',
+                }}
               >
-                Next Question <i className="fa-solid fa-arrow-right"></i>
+                <span
+                  style={{
+                    width: '24px',
+                    height: '24px',
+                    borderRadius: 'var(--radius)',
+                    border: `1px solid ${borderColor}`,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontWeight: '600',
+                    fontSize: '12px',
+                    flexShrink: 0,
+                  }}
+                >
+                  {String.fromCharCode(65 + idx)}
+                </span>
+                <span style={{ fontSize: '14px' }}>{opt}</span>
               </button>
+            );
+          })}
+        </div>
+
+        {errorMsg && (
+          <div className="alert alert-error" role="alert" style={{ marginBottom: 'var(--space-4)' }}>
+            <AlertCircle size={15} style={{ flexShrink: 0, marginTop: '2px' }} />
+            <span>{errorMsg}</span>
+          </div>
+        )}
+
+        {!result ? (
+          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <button
+              type="submit"
+              disabled={selectedOption === null || submitting}
+              className="btn btn-primary"
+            >
+              {submitting ? (
+                <>
+                  <Loader2 size={14} className="spin" />
+                  <span>Checking...</span>
+                </>
+              ) : (
+                <span>Submit Answer</span>
+              )}
+            </button>
+          </div>
+        ) : (
+          <div
+            style={{
+              background: 'var(--bg-subtle)',
+              border: `1px solid ${result.isCorrect ? 'var(--success)' : 'var(--danger)'}`,
+              borderRadius: 'var(--radius)',
+              padding: 'var(--space-4)',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: '600', color: result.isCorrect ? 'var(--success)' : 'var(--danger)', marginBottom: 'var(--space-3)' }}>
+              {result.isCorrect ? <Check size={16} /> : <X size={16} />}
+              <span>{result.isCorrect ? 'Correct Answer' : 'Incorrect Answer'}</span>
+            </div>
+
+            {result.streakIncremented && (
+              <div className="alert alert-success" style={{ marginBottom: 'var(--space-3)' }}>
+                <span>Daily goal complete. Streak increased to {result.currentStreak} days.</span>
+              </div>
+            )}
+
+            <div style={{ borderTop: '1px solid var(--border)', paddingTop: 'var(--space-3)' }}>
+              <h3 style={{ fontSize: '13px', fontWeight: '600', marginBottom: '6px' }}>
+                Explanation
+              </h3>
+              <div style={{ fontSize: '13px', color: 'var(--text-secondary)', lineHeight: '1.6', whiteSpace: 'pre-wrap', marginBottom: 'var(--space-4)' }}>
+                {question.solution_explanation}
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                <button
+                  type="button"
+                  onClick={() => onNext && onNext()}
+                  className="btn btn-primary btn-sm"
+                >
+                  <span>Next Question</span>
+                  <ArrowRight size={13} />
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
-
-    </div>
+        )}
+      </form>
+    </section>
   );
 }

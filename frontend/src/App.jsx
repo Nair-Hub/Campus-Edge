@@ -1,4 +1,14 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  ChevronRight,
+  Circle,
+  Loader2,
+  Moon,
+  Sun,
+  Terminal,
+} from 'lucide-react';
 import Navbar from './components/Navbar';
 import StreakCard from './components/StreakCard';
 import Recommendations from './components/Recommendations';
@@ -6,20 +16,24 @@ import DsaEditor from './components/DsaEditor';
 import AptitudeQuiz from './components/AptitudeQuiz';
 import AnalyticsView from './components/AnalyticsView';
 import GoalModal from './components/GoalModal';
-import { 
+import {
   fetchSession,
   login,
-  fetchDashboardStats, 
-  fetchAiRecommendations, 
-  fetchQuestions, 
-  updateDailyGoalTarget 
+  logout,
+  fetchDashboardStats,
+  fetchAiRecommendations,
+  fetchQuestions,
+  updateDailyGoalTarget,
 } from './services/api';
 
 export default function App() {
+  const [theme, setTheme] = useState(() => localStorage.getItem('campusedge_theme') || 'dark');
   const [authenticated, setAuthenticated] = useState(false);
   const [authChecked, setAuthChecked] = useState(false);
   const [loginPassword, setLoginPassword] = useState('');
+  const [loginSubmitting, setLoginSubmitting] = useState(false);
   const [loginError, setLoginError] = useState('');
+
   const [activeTab, setActiveTab] = useState('dashboard');
   const [user, setUser] = useState(null);
   const [todayGoal, setTodayGoal] = useState(null);
@@ -31,15 +45,25 @@ export default function App() {
   const [activeQuestion, setActiveQuestion] = useState(null);
   const [isGoalModalOpen, setIsGoalModalOpen] = useState(false);
 
-  // Filters
   const [categoryFilter, setCategoryFilter] = useState('ALL');
   const [difficultyFilter, setDifficultyFilter] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
+  const [questionsLoading, setQuestionsLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    localStorage.setItem('campusedge_theme', theme);
+  }, [theme]);
 
   const loadDashboard = async () => {
+    setErrorMsg('');
     try {
-      const statsRes = await fetchDashboardStats();
+      const [statsRes, recsRes] = await Promise.all([
+        fetchDashboardStats(),
+        fetchAiRecommendations(),
+      ]);
       if (statsRes.success) {
         setUser(statsRes.data.user);
         setTodayGoal(statsRes.data.todayGoal);
@@ -47,25 +71,35 @@ export default function App() {
         setTopicStats(statsRes.data.topicStats || []);
         setCompanyReadiness(statsRes.data.companyReadiness || []);
       }
-
-      const recsRes = await fetchAiRecommendations();
       if (recsRes.success) {
         setRecommendations(recsRes.data || []);
       }
-    } catch {
-      // handled in later UI state phase
+    } catch (err) {
+      if (err.status === 401) {
+        setAuthenticated(false);
+      } else {
+        setErrorMsg(err.message || 'Failed to load dashboard data.');
+      }
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   const loadQuestionsList = async () => {
+    setQuestionsLoading(true);
     try {
       const res = await fetchQuestions(categoryFilter, difficultyFilter, searchQuery);
       if (res.success) {
         setQuestions(res.data || []);
       }
-    } catch {
-      // handled in later UI state phase
+    } catch (err) {
+      if (err.status === 401) {
+        setAuthenticated(false);
+      } else {
+        setErrorMsg(err.message || 'Failed to load questions.');
+      }
+    } finally {
+      setQuestionsLoading(false);
     }
   };
 
@@ -74,8 +108,11 @@ export default function App() {
       .then((res) => {
         const ok = Boolean(res?.data?.authenticated);
         setAuthenticated(ok);
-        if (ok) loadDashboard();
-        else setLoading(false);
+        if (ok) {
+          loadDashboard();
+        } else {
+          setLoading(false);
+        }
       })
       .catch(() => {
         setAuthenticated(false);
@@ -85,11 +122,18 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (authenticated) loadQuestionsList();
+    if (authenticated) {
+      loadQuestionsList();
+    }
   }, [authenticated, categoryFilter, difficultyFilter, searchQuery]);
 
   const handleLoginSubmit = async (e) => {
     e.preventDefault();
+    if (!loginPassword.trim()) {
+      setLoginError('Please enter your password.');
+      return;
+    }
+    setLoginSubmitting(true);
     setLoginError('');
     try {
       await login(loginPassword);
@@ -98,7 +142,19 @@ export default function App() {
       setLoginPassword('');
       await loadDashboard();
     } catch (err) {
-      setLoginError(err.message || 'Invalid password');
+      setLoginError(err.message || 'Invalid password.');
+    } finally {
+      setLoginSubmitting(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    try {
+      await logout();
+    } finally {
+      setAuthenticated(false);
+      setUser(null);
+      setActiveQuestion(null);
     }
   };
 
@@ -109,168 +165,201 @@ export default function App() {
 
   const handleSelectQuestion = (q) => {
     setActiveQuestion(q);
-    if (q.category === 'DSA') {
-      setActiveTab('dsa');
-    } else {
-      setActiveTab('aptitude');
-    }
+    setActiveTab(q.category === 'DSA' ? 'dsa' : 'aptitude');
   };
 
   const handleTabChange = (tab) => {
     setActiveTab(tab);
     if ((tab === 'dsa' || tab === 'aptitude') && questions.length > 0) {
       const isDsaTab = tab === 'dsa';
-      const available = questions.filter(q => isDsaTab ? q.category === 'DSA' : (q.category === 'APTITUDE' || q.category === 'REASONING'));
-      
-      // Select a random question if none is active or the current one is wrong category
-      if (!activeQuestion || (isDsaTab && activeQuestion.category !== 'DSA') || (!isDsaTab && activeQuestion.category === 'DSA')) {
-        if (available.length > 0) {
-          const randomQ = available[Math.floor(Math.random() * available.length)];
-          setActiveQuestion(randomQ);
-        } else {
-          setActiveQuestion(null);
-        }
+      const available = questions.filter((q) =>
+        isDsaTab ? q.category === 'DSA' : q.category === 'APTITUDE' || q.category === 'REASONING'
+      );
+      if (
+        !activeQuestion ||
+        (isDsaTab && activeQuestion.category !== 'DSA') ||
+        (!isDsaTab && activeQuestion.category === 'DSA')
+      ) {
+        setActiveQuestion(available[0] || null);
       }
     }
   };
 
   const handleNextQuestion = () => {
     const isDsaTab = activeTab === 'dsa';
-    const available = questions.filter(q => isDsaTab ? q.category === 'DSA' : (q.category === 'APTITUDE' || q.category === 'REASONING'));
-    if (available.length > 0) {
-      const randomQ = available[Math.floor(Math.random() * available.length)];
-      setActiveQuestion(randomQ);
-    }
+    const available = questions.filter((q) =>
+      isDsaTab ? q.category === 'DSA' : q.category === 'APTITUDE' || q.category === 'REASONING'
+    );
+    if (available.length === 0) return;
+    const currentIdx = available.findIndex((q) => q.id === activeQuestion?.id);
+    const nextIdx = currentIdx >= 0 ? (currentIdx + 1) % available.length : 0;
+    setActiveQuestion(available[nextIdx]);
   };
 
   const handleSolutionSubmitted = async () => {
-    await loadDashboard();
+    await Promise.all([loadDashboard(), loadQuestionsList()]);
   };
 
   if (!authChecked) {
-    return null;
+    return (
+      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <Loader2 size={24} className="spin" />
+      </div>
+    );
   }
 
   if (!authenticated) {
     return (
-      <div style={{ maxWidth: '400px', margin: '120px auto', padding: '24px' }} className="glass-panel">
-        <h1 style={{ fontSize: '1.25rem', fontWeight: '700', marginBottom: '8px', color: '#fff' }}>CampusEdge Sign In</h1>
-        <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '16px' }}>
-          Enter your workspace password to access practice problems and code execution.
-        </p>
-        <form onSubmit={handleLoginSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          <input
-            type="password"
-            value={loginPassword}
-            onChange={(e) => setLoginPassword(e.target.value)}
-            placeholder="Password"
-            required
-            style={{ padding: '10px 12px', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'rgba(0,0,0,0.3)', color: '#fff' }}
-          />
-          {loginError && <div style={{ color: '#f87171', fontSize: '0.85rem' }}>{loginError}</div>}
-          <button type="submit" className="btn-primary">Sign In</button>
-        </form>
+      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--space-4)' }}>
+        <div className="panel" style={{ width: '100%', maxWidth: '380px', padding: 'var(--space-6)' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-4)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <div
+                style={{
+                  width: '32px',
+                  height: '32px',
+                  borderRadius: 'var(--radius)',
+                  background: 'var(--accent)',
+                  color: 'var(--accent-contrast)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Terminal size={17} />
+              </div>
+              <h1 style={{ fontSize: '16px', fontWeight: '700' }}>CampusEdge</h1>
+            </div>
+            <button
+              type="button"
+              onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+              className="btn btn-secondary btn-sm"
+              aria-label="Toggle theme"
+            >
+              {theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
+            </button>
+          </div>
+
+          <p style={{ fontSize: '13px', color: 'var(--text-secondary)', marginBottom: 'var(--space-4)' }}>
+            Sign in with your workspace password to run code and track daily progress.
+          </p>
+
+          <form onSubmit={handleLoginSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+            <div>
+              <label htmlFor="workspace-password" style={{ display: 'block', fontSize: '12px', fontWeight: '500', marginBottom: '6px' }}>
+                Password
+              </label>
+              <input
+                id="workspace-password"
+                type="password"
+                value={loginPassword}
+                onChange={(e) => setLoginPassword(e.target.value)}
+                placeholder="Enter APP_PASSWORD"
+                autoComplete="current-password"
+                className="input"
+                style={{ width: '100%' }}
+              />
+            </div>
+
+            {loginError && (
+              <div className="alert alert-error" role="alert">
+                <AlertCircle size={15} style={{ flexShrink: 0, marginTop: '2px' }} />
+                <span>{loginError}</span>
+              </div>
+            )}
+
+            <button type="submit" disabled={loginSubmitting} className="btn btn-primary" style={{ width: '100%' }}>
+              {loginSubmitting ? 'Signing in...' : 'Sign In'}
+            </button>
+          </form>
+        </div>
       </div>
     );
   }
 
   return (
-    <div style={{ maxWidth: '1280px', margin: '0 auto', padding: '24px 16px' }}>
-      
-      {/* Top Navbar */}
-      <Navbar 
-        activeTab={activeTab} 
-        setActiveTab={handleTabChange} 
-        user={user} 
+    <div className="app-shell">
+      <Navbar
+        activeTab={activeTab}
+        setActiveTab={handleTabChange}
+        user={user}
         todayGoal={todayGoal}
-        onOpenGoalModal={() => setIsGoalModalOpen(true)} 
+        onOpenGoalModal={() => setIsGoalModalOpen(true)}
+        theme={theme}
+        onToggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+        onLogout={handleLogout}
       />
 
-      {/* Main Content Area */}
+      {errorMsg && (
+        <div className="alert alert-error" role="alert" style={{ marginBottom: 'var(--space-4)', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <AlertCircle size={15} />
+            <span>{errorMsg}</span>
+          </div>
+          <button type="button" onClick={loadDashboard} className="btn btn-secondary btn-sm">
+            Retry
+          </button>
+        </div>
+      )}
+
       {loading ? (
-        <div style={{ textAlign: 'center', padding: '80px', color: 'var(--text-muted)' }}>
-          <i className="fa-solid fa-fire fa-spin" style={{ fontSize: '2.5rem', color: 'var(--primary-orange)', marginBottom: '16px' }}></i>
-          <h2>Loading Your Placement Dashboard...</h2>
+        <div className="panel" style={{ padding: '48px', textAlign: 'center', color: 'var(--text-secondary)' }}>
+          <Loader2 size={24} className="spin" style={{ marginBottom: '8px' }} />
+          <p>Loading dashboard...</p>
         </div>
       ) : (
-        <>
-          {/* TAB 1: MAIN DASHBOARD */}
+        <main>
           {activeTab === 'dashboard' && (
-            <div>
-              {/* Customizable Streak Dashboard Card */}
-              <StreakCard 
-                todayGoal={todayGoal} 
-                user={user} 
-                history={history} 
-                onOpenGoalModal={() => setIsGoalModalOpen(true)} 
+            <>
+              <StreakCard
+                todayGoal={todayGoal}
+                user={user}
+                history={history}
+                onOpenGoalModal={() => setIsGoalModalOpen(true)}
               />
 
-              {/* AI Recommendation Engine */}
-              <Recommendations 
-                recommendations={recommendations} 
-                onSelectQuestion={handleSelectQuestion} 
+              <Recommendations
+                recommendations={recommendations}
+                onSelectQuestion={handleSelectQuestion}
               />
 
-              {/* Comprehensive Questions Explorer Repository */}
-              <div className="glass-panel" style={{ padding: '24px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px', marginBottom: '20px' }}>
+              <section className="panel" style={{ padding: 'var(--space-5)' }}>
+                <div className="panel-header" style={{ marginBottom: 'var(--space-4)' }}>
                   <div>
-                    <h3 style={{ fontSize: '1.25rem', fontWeight: '800', color: '#fff' }}>
-                      Questions Repository (LeetCode + IndiaBIX)
-                    </h3>
-                    <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                      Practice DSA problems or Aptitude/Reasoning quizzes to meet your daily target
+                    <h3 style={{ fontSize: '16px', fontWeight: '600' }}>Question Bank</h3>
+                    <p style={{ fontSize: '13px', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                      {questions.length} problem(s) matching current filters
                     </p>
                   </div>
 
-                  {/* Filter Toolbar */}
-                  <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-                    <input 
-                      type="text" 
+                  <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
+                    <input
+                      type="text"
+                      aria-label="Search questions"
                       placeholder="Search title, topic, company..."
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      style={{
-                        background: 'rgba(0,0,0,0.3)',
-                        color: '#fff',
-                        border: '1px solid var(--border-color)',
-                        padding: '8px 14px',
-                        borderRadius: '8px',
-                        fontSize: '0.85rem',
-                        outline: 'none',
-                        minWidth: '220px'
-                      }}
+                      className="input"
+                      style={{ minWidth: '210px' }}
                     />
 
-                    <select 
-                      value={categoryFilter} 
+                    <select
+                      aria-label="Filter by category"
+                      value={categoryFilter}
                       onChange={(e) => setCategoryFilter(e.target.value)}
-                      style={{
-                        background: 'rgba(0,0,0,0.4)',
-                        color: '#fff',
-                        border: '1px solid var(--border-color)',
-                        padding: '8px 12px',
-                        borderRadius: '8px',
-                        fontSize: '0.85rem'
-                      }}
+                      className="select"
                     >
                       <option value="ALL">All Categories</option>
-                      <option value="DSA">DSA Only</option>
-                      <option value="APTITUDE">Aptitude Only</option>
-                      <option value="REASONING">Reasoning Only</option>
+                      <option value="DSA">DSA</option>
+                      <option value="APTITUDE">Aptitude</option>
+                      <option value="REASONING">Reasoning</option>
                     </select>
 
-                    <select 
-                      value={difficultyFilter} 
+                    <select
+                      aria-label="Filter by difficulty"
+                      value={difficultyFilter}
                       onChange={(e) => setDifficultyFilter(e.target.value)}
-                      style={{
-                        background: 'rgba(0,0,0,0.4)',
-                        color: '#fff',
-                        border: '1px solid var(--border-color)',
-                        padding: '8px 12px',
-                        borderRadius: '8px',
-                        fontSize: '0.85rem'
-                      }}
+                      className="select"
                     >
                       <option value="ALL">All Difficulties</option>
                       <option value="Easy">Easy</option>
@@ -280,93 +369,121 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Questions Table */}
-                <div style={{ overflowX: 'auto' }}>
-                  <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem' }}>
-                    <thead>
-                      <tr style={{ borderBottom: '1px solid var(--border-color)', color: 'var(--text-muted)' }}>
-                        <th style={{ padding: '12px' }}>Status</th>
-                        <th style={{ padding: '12px' }}>Title</th>
-                        <th style={{ padding: '12px' }}>Category</th>
-                        <th style={{ padding: '12px' }}>Sub Topic</th>
-                        <th style={{ padding: '12px' }}>Difficulty</th>
-                        <th style={{ padding: '12px' }}>Companies</th>
-                        <th style={{ padding: '12px', textAlign: 'right' }}>Action</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {questions.map((q) => (
-                        <tr key={q.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.04)', transition: 'background 0.2s' }}>
-                          <td style={{ padding: '12px' }}>
-                            <i className="fa-regular fa-circle" style={{ color: 'var(--text-dim)' }}></i>
-                          </td>
-                          <td style={{ padding: '12px', fontWeight: '600', color: '#fff' }}>
-                            {q.title}
-                          </td>
-                          <td style={{ padding: '12px' }}>
-                            <span className={`tag-badge badge-${q.category.toLowerCase()}`}>{q.category}</span>
-                          </td>
-                          <td style={{ padding: '12px', color: 'var(--text-muted)' }}>
-                            {q.sub_topic}
-                          </td>
-                          <td style={{ padding: '12px' }}>
-                            <span className={`tag-badge badge-${q.difficulty.toLowerCase()}`}>{q.difficulty}</span>
-                          </td>
-                          <td style={{ padding: '12px', fontSize: '0.78rem', color: 'var(--accent-gold)' }}>
-                            {q.company_tags}
-                          </td>
-                          <td style={{ padding: '12px', textAlign: 'right' }}>
-                            <button
-                              onClick={() => handleSelectQuestion(q)}
-                              className="btn-secondary"
-                              style={{ padding: '6px 12px', fontSize: '0.8rem' }}
-                            >
-                              Solve <i className="fa-solid fa-chevron-right" style={{ fontSize: '0.7rem' }}></i>
-                            </button>
-                          </td>
+                {questionsLoading ? (
+                  <div style={{ padding: '32px', textAlign: 'center', color: 'var(--text-secondary)' }}>
+                    <Loader2 size={20} className="spin" />
+                  </div>
+                ) : questions.length === 0 ? (
+                  <div
+                    style={{
+                      padding: '32px',
+                      textAlign: 'center',
+                      background: 'var(--bg-subtle)',
+                      border: '1px solid var(--border)',
+                      borderRadius: 'var(--radius)',
+                    }}
+                  >
+                    <p style={{ fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '12px' }}>
+                      No questions match your current filters.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCategoryFilter('ALL');
+                        setDifficultyFilter('ALL');
+                        setSearchQuery('');
+                      }}
+                      className="btn btn-secondary btn-sm"
+                    >
+                      Clear Filters
+                    </button>
+                  </div>
+                ) : (
+                  <div className="table-wrap">
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Status</th>
+                          <th>Title</th>
+                          <th>Category</th>
+                          <th>Topic</th>
+                          <th>Difficulty</th>
+                          <th>Companies</th>
+                          <th style={{ textAlign: 'right' }}>Action</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-            </div>
+                      </thead>
+                      <tbody>
+                        {questions.map((q) => (
+                          <tr key={q.id}>
+                            <td>
+                              {q.isSolved ? (
+                                <CheckCircle2 size={16} style={{ color: 'var(--success)' }} aria-label="Solved" />
+                              ) : (
+                                <Circle size={16} style={{ color: 'var(--text-muted)' }} aria-label="Unsolved" />
+                              )}
+                            </td>
+                            <td style={{ fontWeight: '500' }}>{q.title}</td>
+                            <td>
+                              <span className="badge">{q.category}</span>
+                            </td>
+                            <td style={{ color: 'var(--text-secondary)' }}>{q.sub_topic}</td>
+                            <td>
+                              <span className={`badge badge-${(q.difficulty || 'easy').toLowerCase()}`}>
+                                {q.difficulty}
+                              </span>
+                            </td>
+                            <td style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
+                              {q.company_tags}
+                            </td>
+                            <td style={{ textAlign: 'right' }}>
+                              <button
+                                type="button"
+                                onClick={() => handleSelectQuestion(q)}
+                                className="btn btn-secondary btn-sm"
+                              >
+                                <span>Solve</span>
+                                <ChevronRight size={13} />
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+            </>
           )}
 
-          {/* TAB 2: DSA SANDBOX */}
           {activeTab === 'dsa' && (
-            <DsaEditor 
-              question={activeQuestion} 
-              onSolutionSubmitted={handleSolutionSubmitted} 
+            <DsaEditor
+              question={activeQuestion}
+              onSolutionSubmitted={handleSolutionSubmitted}
               onNext={handleNextQuestion}
+              theme={theme}
             />
           )}
 
-          {/* TAB 3: APTITUDE & REASONING */}
           {activeTab === 'aptitude' && (
-            <AptitudeQuiz 
-              question={activeQuestion} 
-              onSolutionSubmitted={handleSolutionSubmitted} 
+            <AptitudeQuiz
+              question={activeQuestion}
+              onSolutionSubmitted={handleSolutionSubmitted}
               onNext={handleNextQuestion}
             />
           )}
 
-          {/* TAB 4: PERFORMANCE ANALYTICS */}
           {activeTab === 'analytics' && (
             <AnalyticsView stats={{ topicStats, companyReadiness }} user={user} />
           )}
-        </>
+        </main>
       )}
 
-      {/* Goal Customization Modal */}
-      <GoalModal 
-        isOpen={isGoalModalOpen} 
-        onClose={() => setIsGoalModalOpen(false)} 
-        currentGoal={todayGoal} 
-        onSave={handleGoalSave} 
+      <GoalModal
+        isOpen={isGoalModalOpen}
+        onClose={() => setIsGoalModalOpen(false)}
+        currentGoal={todayGoal}
+        onSave={handleGoalSave}
       />
-
     </div>
   );
 }

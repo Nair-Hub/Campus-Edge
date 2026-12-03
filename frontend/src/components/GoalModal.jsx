@@ -1,147 +1,144 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { AlertCircle, X } from 'lucide-react';
 
 export default function GoalModal({ isOpen, onClose, currentGoal, onSave }) {
   const [dsaCount, setDsaCount] = useState(currentGoal?.targetDsa || 2);
   const [aptCount, setAptCount] = useState(currentGoal?.targetAptitude || 5);
-  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+
+  useEffect(() => {
+    if (isOpen) {
+      setDsaCount(currentGoal?.targetDsa || 2);
+      setAptCount(currentGoal?.targetAptitude || 5);
+      setErrorMsg('');
+    }
+  }, [isOpen, currentGoal?.targetDsa, currentGoal?.targetAptitude]);
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setLoading(true);
-    await onSave(dsaCount, aptCount);
-    setLoading(false);
-    onClose();
+    const dsa = Number(dsaCount);
+    const apt = Number(aptCount);
+    if (!Number.isInteger(dsa) || dsa < 1 || dsa > 20) {
+      setErrorMsg('DSA target must be a whole number between 1 and 20.');
+      return;
+    }
+    if (!Number.isInteger(apt) || apt < 1 || apt > 50) {
+      setErrorMsg('Aptitude target must be a whole number between 1 and 50.');
+      return;
+    }
+
+    setSaving(true);
+    setErrorMsg('');
+    try {
+      await onSave(dsa, apt);
+      onClose();
+    } catch (err) {
+      setErrorMsg(err.message || 'Could not update daily targets.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
-    <div style={{
-      position: 'fixed',
-      top: 0,
-      left: 0,
-      right: 0,
-      bottom: 0,
-      background: 'rgba(0, 0, 0, 0.75)',
-      backdropFilter: 'blur(8px)',
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      zIndex: 1000,
-      padding: '20px'
-    }}>
-      <div className="glass-panel glass-panel-glow" style={{ width: '100%', maxWidth: '480px', padding: '28px', borderRadius: '20px' }}>
-        
-        {/* Header */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <div style={{
-              width: '36px',
-              height: '36px',
-              borderRadius: '10px',
-              background: 'linear-gradient(135deg, #ff6b00, #ff3d00)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center'
-            }}>
-              <i className="fa-solid fa-sliders" style={{ color: '#fff' }}></i>
-            </div>
-            <h3 style={{ fontSize: '1.25rem', fontWeight: '800', color: '#fff' }}>
-              Customize Daily Target
-            </h3>
-          </div>
-          <button 
-            onClick={onClose} 
-            style={{ background: 'none', border: 'none', color: 'var(--text-muted)', fontSize: '1.2rem', cursor: 'pointer' }}
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="goal-modal-title"
+      style={{
+        position: 'fixed',
+        inset: 0,
+        background: 'rgba(0, 0, 0, 0.6)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        zIndex: 1000,
+        padding: 'var(--space-4)',
+      }}
+    >
+      <div className="panel" style={{ width: '100%', maxWidth: '440px', padding: 'var(--space-5)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-3)' }}>
+          <h3 id="goal-modal-title" style={{ fontSize: '16px', fontWeight: '600' }}>
+            Edit Daily Targets
+          </h3>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close modal"
+            className="btn btn-ghost btn-sm"
           >
-            <i className="fa-solid fa-xmark"></i>
+            <X size={16} />
           </button>
         </div>
 
-        <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '20px' }}>
-          Set your custom daily placement prep targets. Your daily streak increments <strong>only</strong> when both targets are completed.
+        <p style={{ fontSize: '13px', color: 'var(--text-secondary)', marginBottom: 'var(--space-4)' }}>
+          Your daily streak increments when both targets are completed within the IST calendar day.
         </p>
 
-        <form onSubmit={handleSubmit}>
-          
-          {/* 1. DSA Target Slider */}
-          <div style={{ marginBottom: '24px', background: 'rgba(255,255,255,0.03)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-              <label style={{ fontWeight: '600', fontSize: '0.92rem', color: 'var(--dsa-color)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <i className="fa-solid fa-code"></i> Daily DSA Questions Target
+        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
+              <label htmlFor="dsa-target-input" style={{ fontWeight: '500', fontSize: '13px' }}>
+                Daily DSA Target (1-20)
               </label>
-              <span style={{ fontSize: '1.1rem', fontWeight: '800', color: '#fff', background: 'rgba(58, 134, 255, 0.2)', padding: '2px 10px', borderRadius: '8px' }}>
-                {dsaCount} Qs
-              </span>
+              <span className="badge">{dsaCount}</span>
             </div>
-            <input 
+            <input
+              id="dsa-target-input"
               type="range"
               min="1"
-              max="10"
+              max="20"
               value={dsaCount}
               onChange={(e) => setDsaCount(parseInt(e.target.value, 10))}
-              style={{ width: '100%', accentColor: 'var(--dsa-color)', cursor: 'pointer' }}
+              style={{ width: '100%', accentColor: 'var(--accent)', cursor: 'pointer' }}
             />
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.72rem', color: 'var(--text-dim)', marginTop: '4px' }}>
-              <span>1 Light</span>
-              <span>5 Balanced</span>
-              <span>10 Hardcore</span>
-            </div>
           </div>
 
-          {/* 2. Aptitude Target Slider */}
-          <div style={{ marginBottom: '24px', background: 'rgba(255,255,255,0.03)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-              <label style={{ fontWeight: '600', fontSize: '0.92rem', color: 'var(--aptitude-color)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <i className="fa-solid fa-calculator"></i> Daily Aptitude & Reasoning Target
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
+              <label htmlFor="apt-target-input" style={{ fontWeight: '500', fontSize: '13px' }}>
+                Daily Aptitude &amp; Reasoning Target (1-50)
               </label>
-              <span style={{ fontSize: '1.1rem', fontWeight: '800', color: '#fff', background: 'rgba(0, 245, 212, 0.2)', padding: '2px 10px', borderRadius: '8px' }}>
-                {aptCount} Qs
-              </span>
+              <span className="badge">{aptCount}</span>
             </div>
-            <input 
+            <input
+              id="apt-target-input"
               type="range"
-              min="2"
-              max="20"
-              step="1"
+              min="1"
+              max="50"
               value={aptCount}
               onChange={(e) => setAptCount(parseInt(e.target.value, 10))}
-              style={{ width: '100%', accentColor: 'var(--aptitude-color)', cursor: 'pointer' }}
+              style={{ width: '100%', accentColor: 'var(--accent)', cursor: 'pointer' }}
             />
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.72rem', color: 'var(--text-dim)', marginTop: '4px' }}>
-              <span>2 Quick</span>
-              <span>10 Moderate</span>
-              <span>20 Intensive</span>
-            </div>
           </div>
 
-          {/* Summary Box */}
-          <div style={{
-            background: 'rgba(255,107,0,0.08)',
-            border: '1px dashed rgba(255,107,0,0.3)',
-            borderRadius: '12px',
-            padding: '12px 16px',
-            marginBottom: '24px',
-            textAlign: 'center'
-          }}>
-            <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>Today's Total Combined Target</div>
-            <div style={{ fontSize: '1.1rem', fontWeight: '800', color: 'var(--primary-orange)', marginTop: '2px' }}>
-              {dsaCount} DSA Problems + {aptCount} Aptitude Questions
+          {errorMsg && (
+            <div className="alert alert-error" role="alert">
+              <AlertCircle size={15} style={{ flexShrink: 0, marginTop: '2px' }} />
+              <span>{errorMsg}</span>
             </div>
-          </div>
+          )}
 
-          {/* Action Buttons */}
-          <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end' }}>
-            <button type="button" onClick={onClose} className="btn-secondary">
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-2)' }}>
+            <button type="button" onClick={onClose} className="btn btn-secondary">
               Cancel
             </button>
-            <button type="submit" disabled={loading} className="btn-primary">
-              {loading ? 'Saving...' : 'Save & Update Goal'}
+            <button type="submit" disabled={saving} className="btn btn-primary">
+              {saving ? 'Saving...' : 'Save Targets'}
             </button>
           </div>
-
         </form>
-
       </div>
     </div>
   );

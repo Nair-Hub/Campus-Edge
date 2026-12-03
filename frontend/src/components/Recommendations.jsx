@@ -1,125 +1,107 @@
 import React from 'react';
+import { ArrowRight, Check } from 'lucide-react';
 
 export default function Recommendations({ recommendations = [], onSelectQuestion }) {
   return (
-    <div className="glass-panel" style={{ padding: '24px', marginBottom: '24px' }}>
-      
-      {/* Engine Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <div style={{
-            width: '32px',
-            height: '32px',
-            borderRadius: '8px',
-            background: 'linear-gradient(135deg, #7b2cbf, #9d4edd)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center'
-          }}>
-            <i className="fa-solid fa-wand-magic-sparkles" style={{ color: '#fff', fontSize: '0.9rem' }}></i>
-          </div>
-          <div>
-            <h3 style={{ fontSize: '1.2rem', fontWeight: '800', color: '#fff' }}>
-              Recommended for you
-            </h3>
-            <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-              Ordered by your weakest sub-topics first, then target company matches
-            </p>
-          </div>
+    <section className="panel" style={{ padding: 'var(--space-5)', marginBottom: 'var(--space-5)' }}>
+      <div className="panel-header" style={{ marginBottom: 'var(--space-4)' }}>
+        <div>
+          <h3 style={{ fontSize: '16px', fontWeight: '600' }}>Recommended for you</h3>
+          <p style={{ fontSize: '13px', color: 'var(--text-secondary)', marginTop: '2px' }}>
+            Prioritizes sub-topics with lower accuracy, followed by unsolved target-company questions.
+          </p>
         </div>
-
-        <span className="tag-badge" style={{ background: 'rgba(123, 44, 191, 0.2)', color: '#c084fc', border: '1px solid rgba(123, 44, 191, 0.4)' }}>
-          Rule-Based Queue
-        </span>
       </div>
 
-      {/* Recommendations Cards Grid */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '16px' }}>
-        {recommendations.map((item, idx) => {
-          const isDsa = item.category === 'DSA';
-          const isCompleted = Boolean(item.is_completed);
-
-          return (
-            <div 
-              key={idx}
-              className="glass-panel"
-              style={{
-                padding: '18px',
-                background: 'rgba(255, 255, 255, 0.02)',
-                border: `1px solid ${isCompleted ? 'rgba(34, 197, 94, 0.3)' : 'rgba(255, 255, 255, 0.07)'}`,
-                borderRadius: '14px',
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'space-between',
-                position: 'relative'
-              }}
-            >
-              <div>
-                {/* AI Reason Badge */}
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                  <span style={{
-                    fontSize: '0.7rem',
-                    fontWeight: '700',
-                    color: 'var(--accent-cyan)',
-                    background: 'rgba(0, 245, 212, 0.1)',
-                    padding: '3px 8px',
-                    borderRadius: '6px',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '4px'
-                  }}>
-                    <i className="fa-solid fa-bolt"></i> {item.recommendation_reason || 'Target Goal Match'}
-                  </span>
-
-                  <span className={`tag-badge badge-${item.difficulty.toLowerCase()}`}>
-                    {item.difficulty}
-                  </span>
-                </div>
-
-                {/* Question Title */}
-                <h4 style={{ fontSize: '1.05rem', fontWeight: '700', color: '#fff', marginBottom: '6px' }}>
-                  {item.title}
-                </h4>
-
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px', flexWrap: 'wrap' }}>
-                  <span className={`tag-badge badge-${item.category.toLowerCase()}`}>
-                    {item.category}
-                  </span>
-                  <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                    • {item.sub_topic}
-                  </span>
-                  {item.company_tags && (
-                    <span style={{ fontSize: '0.72rem', color: 'var(--accent-gold)' }}>
-                      🏢 {item.company_tags.split(',')[0]}
+      {recommendations.length === 0 ? (
+        <div
+          style={{
+            padding: 'var(--space-5)',
+            background: 'var(--bg-subtle)',
+            border: '1px solid var(--border)',
+            borderRadius: 'var(--radius)',
+            textAlign: 'center',
+            color: 'var(--text-secondary)',
+            fontSize: '13px',
+          }}
+        >
+          No recommendations available yet. Solve a problem from the repository below to populate weak-topic insights.
+        </div>
+      ) : (
+        <div className="grid-cards">
+          {recommendations.map((item) => {
+            const isCompleted = Boolean(item.is_completed);
+            return (
+              <div
+                key={item.id}
+                style={{
+                  padding: 'var(--space-4)',
+                  background: 'var(--bg-subtle)',
+                  border: '1px solid var(--border)',
+                  borderRadius: 'var(--radius)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  justifyContent: 'space-between',
+                  gap: 'var(--space-3)',
+                }}
+              >
+                <div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--space-2)', marginBottom: 'var(--space-2)' }}>
+                    <span className={`badge badge-${(item.difficulty || 'easy').toLowerCase()}`}>
+                      {item.difficulty}
                     </span>
-                  )}
+                    <span className="badge">{item.category}</span>
+                  </div>
+
+                  <h4 style={{ fontSize: '14px', fontWeight: '600', marginBottom: '4px' }}>
+                    {item.title}
+                  </h4>
+
+                  <p style={{ fontSize: '12px', color: 'var(--accent)', marginBottom: '6px' }}>
+                    {item.recommendation_reason}
+                  </p>
+
+                  <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                    {item.sub_topic}
+                    {item.company_tags ? ` | ${item.company_tags.split(',')[0].trim()}` : ''}
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    paddingTop: 'var(--space-3)',
+                    borderTop: '1px solid var(--border)',
+                  }}
+                >
+                  <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                    {item.points} pts
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onSelectQuestion(item)}
+                    className={`btn btn-sm ${isCompleted ? 'btn-secondary' : 'btn-primary'}`}
+                  >
+                    {isCompleted ? (
+                      <>
+                        <Check size={13} />
+                        <span>Solved</span>
+                      </>
+                    ) : (
+                      <>
+                        <span>Practice</span>
+                        <ArrowRight size={13} />
+                      </>
+                    )}
+                  </button>
                 </div>
               </div>
-
-              {/* Bottom Action */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '12px', borderTop: '1px solid rgba(255,255,255,0.05)' }}>
-                <span style={{ fontSize: '0.8rem', color: 'var(--text-dim)' }}>
-                  +{item.points} XP
-                </span>
-
-                <button
-                  onClick={() => onSelectQuestion(item)}
-                  className={isCompleted ? 'btn-secondary' : 'btn-primary'}
-                  style={{ padding: '6px 14px', fontSize: '0.82rem' }}
-                >
-                  {isCompleted ? (
-                    <><i className="fa-solid fa-check" style={{ color: '#4ade80' }}></i> Solved</>
-                  ) : (
-                    <><i className={isDsa ? "fa-solid fa-code" : "fa-solid fa-play"}></i> Practice Now</>
-                  )}
-                </button>
-              </div>
-
-            </div>
-          );
-        })}
-      </div>
-
-    </div>
+            );
+          })}
+        </div>
+      )}
+    </section>
   );
 }
