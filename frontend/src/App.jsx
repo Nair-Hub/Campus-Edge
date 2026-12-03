@@ -44,8 +44,8 @@ export default function App() {
       if (recsRes.success) {
         setRecommendations(recsRes.data || []);
       }
-    } catch (err) {
-      console.error('Failed to load dashboard:', err);
+    } catch {
+      // handled in later UI state phase
     }
     setLoading(false);
   };
@@ -56,8 +56,8 @@ export default function App() {
       if (res.success) {
         setQuestions(res.data || []);
       }
-    } catch (err) {
-      console.error('Failed to load questions:', err);
+    } catch {
+      // handled in later UI state phase
     }
   };
 

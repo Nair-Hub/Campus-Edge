@@ -1,19 +1,19 @@
 {
-  "name": "placement-prep-platform",
+  "name": "campusedge",
   "version": "1.0.0",
-  "description": "AI-Powered Placement Prep Platform combining LeetCode DSA solving and IndiaBIX Aptitude tests.",
+  "description": "CampusEdge placement preparation platform for DSA and aptitude practice.",
   "main": "backend/server.js",
   "scripts": {
     "start": "node backend/server.js",
-    "frontend": "cd frontend && npm run dev"
+    "seed": "node backend/seed.js",
+    "frontend": "npm --prefix frontend run dev",
+    "build": "npm --prefix frontend run build"
   },
   "keywords": [
+    "campusedge",
     "placement-prep",
     "dsa",
-    "aptitude",
-    "leetcode",
-    "indiabix"
+    "aptitude"
   ],
-  "author": "",
   "license": "ISC"
 }

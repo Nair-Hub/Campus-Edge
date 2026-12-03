@@ -1,13 +1,13 @@
 @echo off
 echo ====================================================
-echo   Help Kor!!! AI - Placement Prep Platform Launcher
+echo   CampusEdge - Placement Prep Platform Launcher
 echo ====================================================
 echo.
 echo Starting Backend API Server (port 5000)...
-start "Backend API Server" cmd /k "node backend/server.js"
+start "CampusEdge Backend" cmd /k "node backend/server.js"
 timeout /t 2 /nobreak >nul
 echo Starting Frontend Web Server (port 3000)...
-start "Frontend Web Server" cmd /k "cd frontend && npm run dev"
+start "CampusEdge Frontend" cmd /k "cd frontend && npm run dev"
 timeout /t 2 /nobreak >nul
 echo.
 echo Both servers are now running!

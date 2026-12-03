@@ -1,10 +1,5 @@
-// Standard API Data Fetching Service for Placement Prep Platform
+// API Data Fetching Service for CampusEdge
 const API_BASE_URL = 'http://localhost:5000/api';
-
-export const fetchUserProfile = async () => {
-    const res = await fetch(`${API_BASE_URL}/user/profile`);
-    return await res.json();
-};
 
 export const fetchDashboardStats = async () => {
     const res = await fetch(`${API_BASE_URL}/dashboard/stats`);
@@ -28,11 +23,6 @@ export const fetchAiRecommendations = async () => {
 export const fetchQuestions = async (category = 'ALL', difficulty = 'ALL', search = '') => {
     const query = new URLSearchParams({ category, difficulty, search }).toString();
     const res = await fetch(`${API_BASE_URL}/questions?${query}`);
-    return await res.json();
-};
-
-export const fetchQuestionById = async (id) => {
-    const res = await fetch(`${API_BASE_URL}/questions/${id}`);
     return await res.json();
 };
 

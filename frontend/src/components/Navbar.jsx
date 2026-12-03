@@ -24,10 +24,10 @@ export default function Navbar({ activeTab, setActiveTab, user, todayGoal, onOpe
           </div>
           <div>
             <h1 style={{ fontSize: '1.25rem', fontWeight: '800', letterSpacing: '-0.5px', color: '#fff' }}>
-              CampusEdge <span style={{ color: 'var(--primary-orange)' }}>AI</span>
+              Campus<span style={{ color: 'var(--primary-orange)' }}>Edge</span>
             </h1>
             <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-              Dual Placement Prep • LeetCode + IndiaBIX
+              Placement Prep - DSA &amp; Aptitude
             </p>
           </div>
         </div>
@@ -120,7 +120,7 @@ export default function Navbar({ activeTab, setActiveTab, user, todayGoal, onOpe
               AR
             </div>
             <div style={{ display: 'flex', flexDirection: 'column' }}>
-              <span style={{ fontSize: '0.85rem', fontWeight: '600' }}>{user?.fullName || 'Alex Rivers'}</span>
+              <span style={{ fontSize: '0.85rem', fontWeight: '600' }}>{user?.fullName || 'CampusEdge Learner'}</span>
               <span style={{ fontSize: '0.7rem', color: 'var(--accent-cyan)' }}>Target: SDE Role</span>
             </div>
           </div>
