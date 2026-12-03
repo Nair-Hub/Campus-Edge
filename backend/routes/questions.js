@@ -1,6 +1,10 @@
 const { readDb, writeDb } = require('../db');
 const { runCodeAgainstTests } = require('../runner');
-const { getTodayStr, parseBody, parseOptions, sendJson } = require('../utils');
+const { evaluateGoalAndStreak } = require('../streak');
+const { HttpError, getTodayStr, parseBody, parseOptions, sendJson } = require('../utils');
+
+const ALLOWED_LANGUAGES = new Set(['python', 'javascript', 'java', 'cpp', 'c']);
+const MAX_CODE_BYTES = 64 * 1024;
 
 function formatQuestion(q) {
   const testCases = parseOptions(q.test_cases);
@@ -12,7 +16,7 @@ function formatQuestion(q) {
   };
 }
 
-function registerQuestionRoutes(router) {
+function registerQuestionRoutes(router, { solveRateLimiter } = {}) {
   router.get('/api/questions/recommendations', async (req, res) => {
     const db = readDb();
     const today = getTodayStr();
@@ -68,15 +72,30 @@ function registerQuestionRoutes(router) {
   });
 
   router.post('/api/questions/solve', async (req, res) => {
+    if (solveRateLimiter) {
+      const rate = solveRateLimiter.check(req);
+      if (!rate.allowed) {
+        return sendJson(
+          res,
+          429,
+          { error: 'Too many submissions. Please wait before trying again.' },
+          { 'Retry-After': String(rate.retryAfterSec) }
+        );
+      }
+    }
+
     const body = await parseBody(req);
-    const { questionId, submittedCode, selectedOptionIndex, language } = body;
+    const questionId = Number(body.questionId);
+    if (!Number.isInteger(questionId) || questionId <= 0) {
+      throw new HttpError(400, 'questionId must be a positive integer');
+    }
 
     const db = readDb();
     const today = getTodayStr();
     const user = db.users[0];
     if (!user) return sendJson(res, 404, { error: 'User not found' });
 
-    const question = db.questions.find((q) => q.id === parseInt(questionId, 10));
+    const question = db.questions.find((q) => q.id === questionId);
     if (!question) return sendJson(res, 404, { error: 'Question not found' });
 
     let isCorrect = false;
@@ -86,27 +105,75 @@ function registerQuestionRoutes(router) {
     let totalRuntimeMs = 0;
 
     if (question.category === 'DSA') {
+      const language = typeof body.language === 'string' ? body.language.toLowerCase() : '';
+      if (!ALLOWED_LANGUAGES.has(language)) {
+        throw new HttpError(400, 'language must be one of: python, javascript, java, cpp, c');
+      }
+      if (typeof body.submittedCode !== 'string' || body.submittedCode.trim() === '') {
+        throw new HttpError(400, 'submittedCode must be a non-empty string');
+      }
+      if (Buffer.byteLength(body.submittedCode, 'utf-8') > MAX_CODE_BYTES) {
+        throw new HttpError(400, 'submittedCode exceeds 64 KB limit');
+      }
+
       const testCases = parseOptions(question.test_cases);
-      const dsaResult = await runCodeAgainstTests(language || 'javascript', submittedCode, testCases);
+      const dsaResult = await runCodeAgainstTests(language, body.submittedCode, testCases);
       isCorrect = dsaResult.isCorrect;
       executionLogs = dsaResult.logs;
       testResults = dsaResult.results;
       compileError = dsaResult.compileError;
       totalRuntimeMs = dsaResult.totalRuntimeMs;
     } else {
-      const userChoiceIndex = parseInt(selectedOptionIndex, 10);
-      const correctChoiceIndex = parseInt(question.correct_option_index, 10);
+      const opts = parseOptions(question.options);
+      const userChoiceIndex = Number(body.selectedOptionIndex);
+      if (
+        !Number.isInteger(userChoiceIndex) ||
+        userChoiceIndex < 0 ||
+        userChoiceIndex >= opts.length
+      ) {
+        throw new HttpError(400, 'selectedOptionIndex must be a valid option index');
+      }
 
-      if (!Number.isNaN(userChoiceIndex) && userChoiceIndex === correctChoiceIndex) {
+      const correctChoiceIndex = parseInt(question.correct_option_index, 10);
+      if (userChoiceIndex === correctChoiceIndex) {
         isCorrect = true;
         executionLogs.push('Correct answer selected.');
       } else {
-        const opts = parseOptions(question.options);
         const chosenText = opts[userChoiceIndex] || `Option ${userChoiceIndex + 1}`;
         const correctText = opts[correctChoiceIndex] || `Option ${correctChoiceIndex + 1}`;
         executionLogs.push(`Incorrect. Selected "${chosenText}", expected "${correctText}".`);
       }
     }
+
+    if (!db.submissions) db.submissions = [];
+    const alreadySolvedEver = db.submissions.some(
+      (s) => s.user_id === user.id && s.question_id === question.id && s.is_correct === 1
+    );
+    const alreadySolvedToday = db.submissions.some(
+      (s) =>
+        s.user_id === user.id &&
+        s.question_id === question.id &&
+        s.is_correct === 1 &&
+        s.solved_date === today
+    );
+
+    const scoreEarned = isCorrect && !alreadySolvedEver ? question.points || 10 : 0;
+
+    db.submissions.push({
+      id: db.submissions.length + 1,
+      user_id: user.id,
+      question_id: question.id,
+      submitted_code: typeof body.submittedCode === 'string' ? body.submittedCode : null,
+      selected_option_index:
+        body.selectedOptionIndex !== undefined && body.selectedOptionIndex !== null
+          ? Number(body.selectedOptionIndex)
+          : null,
+      is_correct: isCorrect ? 1 : 0,
+      execution_time_ms: totalRuntimeMs,
+      score_earned: scoreEarned,
+      solved_date: today,
+      created_at: new Date().toISOString(),
+    });
 
     let streakIncremented = false;
 
@@ -131,45 +198,28 @@ function registerQuestionRoutes(router) {
         db.daily_goals.push(goal);
       }
 
-      if (question.category === 'DSA') {
-        goal.completed_dsa_count += 1;
-      } else {
-        goal.completed_aptitude_count += 1;
+      if (!alreadySolvedToday) {
+        if (question.category === 'DSA') {
+          goal.completed_dsa_count += 1;
+        } else {
+          goal.completed_aptitude_count += 1;
+        }
       }
 
-      const wasCompleted = Boolean(goal.is_completed);
-      const isNowCompleted =
-        goal.completed_dsa_count >= goal.target_dsa_count &&
-        goal.completed_aptitude_count >= goal.target_aptitude_count;
-
-      goal.is_completed = isNowCompleted ? 1 : 0;
-
-      if (!wasCompleted && isNowCompleted) {
-        user.current_streak += 1;
-        user.best_streak = Math.max(user.best_streak, user.current_streak);
-        user.last_completed_date = today;
-        streakIncremented = true;
-      }
-
-      if (!db.submissions) db.submissions = [];
-      db.submissions.push({
-        id: db.submissions.length + 1,
-        user_id: user.id,
-        question_id: question.id,
-        submitted_code: submittedCode || null,
-        selected_option_index: selectedOptionIndex !== undefined ? selectedOptionIndex : null,
-        is_correct: 1,
-        execution_time_ms: totalRuntimeMs,
-        score_earned: question.points,
-        solved_date: today,
-        created_at: new Date().toISOString(),
-      });
-
-      writeDb(db);
+      const streakResult = evaluateGoalAndStreak({ user, goal, todayStr: today });
+      goal.is_completed = streakResult.isGoalCompleted ? 1 : 0;
+      user.current_streak = streakResult.currentStreak;
+      user.best_streak = streakResult.bestStreak;
+      user.last_completed_date = streakResult.lastCompletedDate;
+      streakIncremented = streakResult.streakIncremented;
     }
 
-    const userSubmissions = (db.submissions || []).filter((s) => s.user_id === user.id && s.is_correct === 1);
-    const totalScore = userSubmissions.reduce((sum, s) => sum + (s.score_earned || 0), 0);
+    writeDb(db);
+
+    const userCorrectSubs = db.submissions.filter(
+      (s) => s.user_id === user.id && s.is_correct === 1
+    );
+    const totalScore = userCorrectSubs.reduce((sum, s) => sum + (s.score_earned || 0), 0);
     const todayGoal = db.daily_goals.find((g) => g.user_id === user.id && g.date === today);
 
     return sendJson(res, 200, {
@@ -183,7 +233,7 @@ function registerQuestionRoutes(router) {
         explanation: question.solution_explanation,
         streakIncremented,
         currentStreak: user.current_streak,
-        scoreEarned: isCorrect ? question.points || 10 : 0,
+        scoreEarned,
         totalScore,
         dailyGoalStatus: {
           completedDsa: todayGoal?.completed_dsa_count || 0,

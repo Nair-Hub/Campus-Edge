@@ -1,4 +1,4 @@
-const { sendJson, setCorsHeaders } = require('./utils');
+const { sendJson } = require('./utils');
 
 function matchPath(pattern, pathname) {
   const patternParts = pattern.split('/').filter(Boolean);
@@ -19,18 +19,11 @@ function matchPath(pattern, pathname) {
 function createRouter() {
   const routes = [];
 
-  const add = (method, path, handler) => {
-    routes.push({ method: method.toUpperCase(), path, handler });
+  const add = (method, path, handler, options = {}) => {
+    routes.push({ method: method.toUpperCase(), path, handler, options });
   };
 
-  const handle = async (req, res) => {
-    setCorsHeaders(res);
-
-    if (req.method === 'OPTIONS') {
-      res.writeHead(204);
-      return res.end();
-    }
-
+  const handle = async (req, res, beforeRoute) => {
     const parsedUrl = new URL(req.url, 'http://localhost');
     const pathname = parsedUrl.pathname;
     const query = Object.fromEntries(parsedUrl.searchParams.entries());
@@ -40,18 +33,27 @@ function createRouter() {
       if (route.method !== method) continue;
       const params = matchPath(route.path, pathname);
       if (params) {
+        if (beforeRoute) {
+          const ok = await beforeRoute(req, res, route);
+          if (!ok) return;
+        }
         return route.handler(req, res, { params, query, pathname });
       }
+    }
+
+    if (beforeRoute && pathname.startsWith('/api/')) {
+      const ok = await beforeRoute(req, res, { options: { public: false } });
+      if (!ok) return;
     }
 
     return sendJson(res, 404, { error: 'Route not found' });
   };
 
   return {
-    get: (path, handler) => add('GET', path, handler),
-    post: (path, handler) => add('POST', path, handler),
-    put: (path, handler) => add('PUT', path, handler),
-    delete: (path, handler) => add('DELETE', path, handler),
+    get: (path, handler, options) => add('GET', path, handler, options),
+    post: (path, handler, options) => add('POST', path, handler, options),
+    put: (path, handler, options) => add('PUT', path, handler, options),
+    delete: (path, handler, options) => add('DELETE', path, handler, options),
     handle,
   };
 }

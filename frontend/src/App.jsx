@@ -7,6 +7,8 @@ import AptitudeQuiz from './components/AptitudeQuiz';
 import AnalyticsView from './components/AnalyticsView';
 import GoalModal from './components/GoalModal';
 import { 
+  fetchSession,
+  login,
   fetchDashboardStats, 
   fetchAiRecommendations, 
   fetchQuestions, 
@@ -14,6 +16,10 @@ import {
 } from './services/api';
 
 export default function App() {
+  const [authenticated, setAuthenticated] = useState(false);
+  const [authChecked, setAuthChecked] = useState(false);
+  const [loginPassword, setLoginPassword] = useState('');
+  const [loginError, setLoginError] = useState('');
   const [activeTab, setActiveTab] = useState('dashboard');
   const [user, setUser] = useState(null);
   const [todayGoal, setTodayGoal] = useState(null);
@@ -62,12 +68,37 @@ export default function App() {
   };
 
   useEffect(() => {
-    loadDashboard();
+    fetchSession()
+      .then((res) => {
+        const ok = Boolean(res?.data?.authenticated);
+        setAuthenticated(ok);
+        if (ok) loadDashboard();
+        else setLoading(false);
+      })
+      .catch(() => {
+        setAuthenticated(false);
+        setLoading(false);
+      })
+      .finally(() => setAuthChecked(true));
   }, []);
 
   useEffect(() => {
-    loadQuestionsList();
-  }, [categoryFilter, difficultyFilter, searchQuery]);
+    if (authenticated) loadQuestionsList();
+  }, [authenticated, categoryFilter, difficultyFilter, searchQuery]);
+
+  const handleLoginSubmit = async (e) => {
+    e.preventDefault();
+    setLoginError('');
+    try {
+      await login(loginPassword);
+      setAuthenticated(true);
+      setLoading(true);
+      setLoginPassword('');
+      await loadDashboard();
+    } catch (err) {
+      setLoginError(err.message || 'Invalid password');
+    }
+  };
 
   const handleGoalSave = async (dsa, apt) => {
     await updateDailyGoalTarget(dsa, apt);
@@ -113,6 +144,33 @@ export default function App() {
   const handleSolutionSubmitted = async () => {
     await loadDashboard();
   };
+
+  if (!authChecked) {
+    return null;
+  }
+
+  if (!authenticated) {
+    return (
+      <div style={{ maxWidth: '400px', margin: '120px auto', padding: '24px' }} className="glass-panel">
+        <h1 style={{ fontSize: '1.25rem', fontWeight: '700', marginBottom: '8px', color: '#fff' }}>CampusEdge Sign In</h1>
+        <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '16px' }}>
+          Enter your workspace password to access practice problems and code execution.
+        </p>
+        <form onSubmit={handleLoginSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          <input
+            type="password"
+            value={loginPassword}
+            onChange={(e) => setLoginPassword(e.target.value)}
+            placeholder="Password"
+            required
+            style={{ padding: '10px 12px', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'rgba(0,0,0,0.3)', color: '#fff' }}
+          />
+          {loginError && <div style={{ color: '#f87171', fontSize: '0.85rem' }}>{loginError}</div>}
+          <button type="submit" className="btn-primary">Sign In</button>
+        </form>
+      </div>
+    );
+  }
 
   return (
     <div style={{ maxWidth: '1280px', margin: '0 auto', padding: '24px 16px' }}>

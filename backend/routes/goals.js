@@ -1,18 +1,25 @@
 const { readDb, writeDb } = require('../db');
-const { getTodayStr, parseBody, sendJson } = require('../utils');
+const { evaluateGoalAndStreak } = require('../streak');
+const { HttpError, getTodayStr, parseBody, sendJson } = require('../utils');
 
 function registerGoalRoutes(router) {
   router.post('/api/goals/update', async (req, res) => {
     const body = await parseBody(req);
-    const { targetDsa, targetAptitude } = body;
+    const targetDsa = Number(body.targetDsa);
+    const targetAptitude = Number(body.targetAptitude);
 
     if (
-      targetDsa === undefined ||
-      targetAptitude === undefined ||
-      Number(targetDsa) < 0 ||
-      Number(targetAptitude) < 0
+      !Number.isInteger(targetDsa) ||
+      !Number.isInteger(targetAptitude) ||
+      targetDsa < 1 ||
+      targetDsa > 20 ||
+      targetAptitude < 1 ||
+      targetAptitude > 50
     ) {
-      return sendJson(res, 400, { error: 'Invalid target numbers provided' });
+      throw new HttpError(
+        400,
+        'targetDsa must be an integer between 1 and 20, and targetAptitude between 1 and 50'
+      );
     }
 
     const db = readDb();
@@ -21,30 +28,29 @@ function registerGoalRoutes(router) {
     if (!user) return sendJson(res, 404, { error: 'User not found' });
 
     let goal = db.daily_goals.find((g) => g.user_id === user.id && g.date === today);
-    const parsedDsa = parseInt(targetDsa, 10);
-    const parsedApt = parseInt(targetAptitude, 10);
 
     if (goal) {
-      goal.target_dsa_count = parsedDsa;
-      goal.target_aptitude_count = parsedApt;
-      goal.is_completed =
-        goal.completed_dsa_count >= goal.target_dsa_count &&
-        goal.completed_aptitude_count >= goal.target_aptitude_count
-          ? 1
-          : 0;
+      goal.target_dsa_count = targetDsa;
+      goal.target_aptitude_count = targetAptitude;
     } else {
       goal = {
         id: db.daily_goals.length + 1,
         user_id: user.id,
         date: today,
-        target_dsa_count: parsedDsa,
-        target_aptitude_count: parsedApt,
+        target_dsa_count: targetDsa,
+        target_aptitude_count: targetAptitude,
         completed_dsa_count: 0,
         completed_aptitude_count: 0,
         is_completed: 0,
       };
       db.daily_goals.push(goal);
     }
+
+    const streakResult = evaluateGoalAndStreak({ user, goal, todayStr: today });
+    goal.is_completed = streakResult.isGoalCompleted ? 1 : 0;
+    user.current_streak = streakResult.currentStreak;
+    user.best_streak = streakResult.bestStreak;
+    user.last_completed_date = streakResult.lastCompletedDate;
 
     writeDb(db);
     return sendJson(res, 200, { success: true, message: 'Daily target updated.', goal });

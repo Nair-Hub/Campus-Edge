@@ -1,32 +1,56 @@
-const getTodayStr = () => new Date().toISOString().split('T')[0];
+const { getIstDateStr } = require('./streak');
 
-const setCorsHeaders = (res) => {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, PUT, DELETE');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-};
+const MAX_BODY_BYTES = 256 * 1024;
 
-const sendJson = (res, statusCode, data) => {
-  setCorsHeaders(res);
-  res.writeHead(statusCode, { 'Content-Type': 'application/json' });
+class HttpError extends Error {
+  constructor(statusCode, message) {
+    super(message);
+    this.statusCode = statusCode;
+  }
+}
+
+const getTodayStr = () => getIstDateStr(new Date());
+
+const sendJson = (res, statusCode, data, extraHeaders = {}) => {
+  res.writeHead(statusCode, { 'Content-Type': 'application/json', ...extraHeaders });
   res.end(JSON.stringify(data));
 };
 
 const parseBody = (req) => {
   return new Promise((resolve, reject) => {
     let body = '';
+    let size = 0;
+    let rejected = false;
+
     req.on('data', (chunk) => {
-      body += chunk.toString();
+      if (rejected) return;
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        rejected = true;
+        reject(new HttpError(413, 'Request body too large'));
+        req.destroy();
+        return;
+      }
+      body += chunk.toString('utf-8');
     });
+
     req.on('end', () => {
-      if (!body) return resolve({});
+      if (rejected) return;
+      if (!body.trim()) return resolve({});
       try {
-        resolve(JSON.parse(body));
-      } catch (err) {
-        reject(new Error('Invalid JSON request body'));
+        const parsed = JSON.parse(body);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          return reject(new HttpError(400, 'Request body must be a JSON object'));
+        }
+        return resolve(parsed);
+      } catch {
+        return reject(new HttpError(400, 'Invalid JSON request body'));
       }
     });
-    req.on('error', reject);
+
+    req.on('error', (err) => {
+      if (!rejected) reject(err);
+    });
   });
 };
 
@@ -41,8 +65,8 @@ const parseOptions = (opts) => {
 };
 
 module.exports = {
+  HttpError,
   getTodayStr,
-  setCorsHeaders,
   sendJson,
   parseBody,
   parseOptions,

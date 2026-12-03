@@ -1,36 +1,59 @@
-// API Data Fetching Service for CampusEdge
-const API_BASE_URL = 'http://localhost:5000/api';
+const API_BASE_URL = '/api';
 
-export const fetchDashboardStats = async () => {
-    const res = await fetch(`${API_BASE_URL}/dashboard/stats`);
-    return await res.json();
+async function request(path, options = {}) {
+  const res = await fetch(`${API_BASE_URL}${path}`, {
+    credentials: 'same-origin',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(options.headers || {}),
+    },
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data.error || `Request failed (${res.status})`);
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+
+export const fetchSession = () => request('/auth/session');
+
+export const login = (password) =>
+  request('/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ password }),
+  });
+
+export const logout = () =>
+  request('/auth/logout', {
+    method: 'POST',
+  });
+
+export const fetchDashboardStats = () => request('/dashboard/stats');
+
+export const updateDailyGoalTarget = (targetDsa, targetAptitude) =>
+  request('/goals/update', {
+    method: 'POST',
+    body: JSON.stringify({ targetDsa, targetAptitude }),
+  });
+
+export const fetchAiRecommendations = () => request('/questions/recommendations');
+
+export const fetchQuestions = (category = 'ALL', difficulty = 'ALL', search = '') => {
+  const query = new URLSearchParams({ category, difficulty, search }).toString();
+  return request(`/questions?${query}`);
 };
 
-export const updateDailyGoalTarget = async (targetDsa, targetAptitude) => {
-    const res = await fetch(`${API_BASE_URL}/goals/update`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ targetDsa, targetAptitude })
-    });
-    return await res.json();
-};
-
-export const fetchAiRecommendations = async () => {
-    const res = await fetch(`${API_BASE_URL}/questions/recommendations`);
-    return await res.json();
-};
-
-export const fetchQuestions = async (category = 'ALL', difficulty = 'ALL', search = '') => {
-    const query = new URLSearchParams({ category, difficulty, search }).toString();
-    const res = await fetch(`${API_BASE_URL}/questions?${query}`);
-    return await res.json();
-};
-
-export const submitQuestionSolution = async (questionId, submittedCode = null, selectedOptionIndex = null, language = 'javascript') => {
-    const res = await fetch(`${API_BASE_URL}/questions/solve`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ questionId, submittedCode, selectedOptionIndex, language })
-    });
-    return await res.json();
-};
+export const submitQuestionSolution = (
+  questionId,
+  submittedCode = null,
+  selectedOptionIndex = null,
+  language = 'javascript'
+) =>
+  request('/questions/solve', {
+    method: 'POST',
+    body: JSON.stringify({ questionId, submittedCode, selectedOptionIndex, language }),
+  });
