@@ -41,6 +41,11 @@ test('Postgres migrations, idempotent seed, auth, validation, and /healthz work 
     assert.equal(health.status, 200);
     assert.deepEqual(await health.json(), { status: 'ok' });
 
+    const indexRes = await fetch(`${baseUrl}/`);
+    assert.equal(indexRes.status, 200);
+    const indexHtml = await indexRes.text();
+    assert.match(indexHtml, /<title>CampusEdge/);
+
     const unauth = await fetch(`${baseUrl}/api/dashboard/stats`);
     assert.equal(unauth.status, 401);
 

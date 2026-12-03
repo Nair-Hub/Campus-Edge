@@ -1,16 +1,20 @@
 const http = require('http');
+const path = require('path');
 const { getConfig } = require('./config');
 const { createPool, runMigrations } = require('./db');
 const { seed } = require('./seed');
 const { createRouter } = require('./router');
 const { isAuthenticated } = require('./auth');
 const { createRateLimiter } = require('./rateLimit');
+const { tryServeFrontend } = require('./static');
 const { HttpError, sendJson } = require('./utils');
 const { registerAuthRoutes } = require('./routes/auth');
 const { registerUserRoutes } = require('./routes/user');
 const { registerDashboardRoutes } = require('./routes/dashboard');
 const { registerGoalRoutes } = require('./routes/goals');
 const { registerQuestionRoutes } = require('./routes/questions');
+
+const FRONTEND_DIST_DIR = path.resolve(__dirname, '..', 'frontend', 'dist');
 
 function createApp(configOverrides = {}) {
   const config = getConfig(configOverrides);
@@ -39,8 +43,15 @@ function createApp(configOverrides = {}) {
 
   const server = http.createServer(async (req, res) => {
     try {
+      const pathname = new URL(req.url, 'http://localhost').pathname;
+
+      if (!pathname.startsWith('/api/') && pathname !== '/healthz') {
+        if (tryServeFrontend(req, res, FRONTEND_DIST_DIR)) {
+          return;
+        }
+      }
+
       await router.handle(req, res, async (request, response, route) => {
-        const pathname = new URL(request.url, 'http://localhost').pathname;
         if (!pathname.startsWith('/api/') || route.options?.public) {
           return true;
         }
