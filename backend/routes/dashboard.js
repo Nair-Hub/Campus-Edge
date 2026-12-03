@@ -1,4 +1,5 @@
 const { getEffectiveStreak } = require('../streak');
+const { computeAnalytics } = require('../recommendations');
 const { getTodayStr, sendJson } = require('../utils');
 
 function registerDashboardRoutes(router, pool) {
@@ -73,6 +74,16 @@ function registerDashboardRoutes(router, pool) {
       [user.id]
     );
 
+    const [allQuestionsRes, allSubsRes] = await Promise.all([
+      pool.query('SELECT id, category, sub_topic, company_tags FROM questions ORDER BY id ASC'),
+      pool.query('SELECT question_id, is_correct FROM submissions WHERE user_id = $1', [user.id]),
+    ]);
+    const { topicStats, companyReadiness } = computeAnalytics({
+      questions: allQuestionsRes.rows,
+      submissions: allSubsRes.rows,
+      targetCompaniesStr: user.target_companies,
+    });
+
     return sendJson(res, 200, {
       success: true,
       data: {
@@ -100,6 +111,8 @@ function registerDashboardRoutes(router, pool) {
           overallProgress,
         },
         history: historyRes.rows,
+        topicStats,
+        companyReadiness,
       },
     });
   });

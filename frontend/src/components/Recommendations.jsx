@@ -20,16 +20,16 @@ export default function Recommendations({ recommendations = [], onSelectQuestion
           </div>
           <div>
             <h3 style={{ fontSize: '1.2rem', fontWeight: '800', color: '#fff' }}>
-              AI Recommendation Engine
+              Recommended for you
             </h3>
             <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-              Curated daily questions aligned with your target companies & accuracy gaps
+              Ordered by your weakest sub-topics first, then target company matches
             </p>
           </div>
         </div>
 
         <span className="tag-badge" style={{ background: 'rgba(123, 44, 191, 0.2)', color: '#c084fc', border: '1px solid rgba(123, 44, 191, 0.4)' }}>
-          <i className="fa-solid fa-robot"></i> Personalized Matrix
+          Rule-Based Queue
         </span>
       </div>
 

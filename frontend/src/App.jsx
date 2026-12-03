@@ -25,6 +25,7 @@ export default function App() {
   const [todayGoal, setTodayGoal] = useState(null);
   const [history, setHistory] = useState([]);
   const [topicStats, setTopicStats] = useState([]);
+  const [companyReadiness, setCompanyReadiness] = useState([]);
   const [recommendations, setRecommendations] = useState([]);
   const [questions, setQuestions] = useState([]);
   const [activeQuestion, setActiveQuestion] = useState(null);
@@ -44,6 +45,7 @@ export default function App() {
         setTodayGoal(statsRes.data.todayGoal);
         setHistory(statsRes.data.history || []);
         setTopicStats(statsRes.data.topicStats || []);
+        setCompanyReadiness(statsRes.data.companyReadiness || []);
       }
 
       const recsRes = await fetchAiRecommendations();
@@ -352,7 +354,7 @@ export default function App() {
 
           {/* TAB 4: PERFORMANCE ANALYTICS */}
           {activeTab === 'analytics' && (
-            <AnalyticsView stats={{ topicStats }} user={user} />
+            <AnalyticsView stats={{ topicStats, companyReadiness }} user={user} />
           )}
         </>
       )}

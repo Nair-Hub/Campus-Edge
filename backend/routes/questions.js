@@ -1,5 +1,6 @@
 const { runCodeAgainstTests } = require('../runner');
 const { evaluateGoalAndStreak } = require('../streak');
+const { buildRecommendations } = require('../recommendations');
 const { HttpError, getTodayStr, parseBody, parseOptions, sendJson } = require('../utils');
 
 const ALLOWED_LANGUAGES = new Set(['python', 'javascript', 'java', 'cpp', 'c']);
@@ -22,17 +23,26 @@ function registerQuestionRoutes(router, pool, { solveRateLimiter } = {}) {
     const user = userRes.rows[0];
     if (!user) return sendJson(res, 404, { error: 'User not found' });
 
-    const solvedRes = await pool.query(
-      'SELECT DISTINCT question_id FROM submissions WHERE user_id = $1 AND is_correct = TRUE',
-      [user.id]
-    );
-    const solvedIds = new Set(solvedRes.rows.map((r) => r.question_id));
+    const [questionsRes, submissionsRes] = await Promise.all([
+      pool.query('SELECT * FROM questions ORDER BY id ASC'),
+      pool.query('SELECT question_id, is_correct FROM submissions WHERE user_id = $1', [user.id]),
+    ]);
 
-    const qRes = await pool.query('SELECT * FROM questions ORDER BY id ASC LIMIT 5');
-    const result = qRes.rows.map((q) => ({
-      recommendation_reason: 'Recommended practice',
-      is_completed: solvedIds.has(q.id),
-      ...formatQuestion(q, solvedIds),
+    const solvedIds = new Set(
+      submissionsRes.rows.filter((r) => Boolean(r.is_correct)).map((r) => r.question_id)
+    );
+
+    const recs = buildRecommendations({
+      questions: questionsRes.rows,
+      submissions: submissionsRes.rows,
+      targetCompaniesStr: user.target_companies,
+      limit: 5,
+    });
+
+    const result = recs.map((r) => ({
+      recommendation_reason: r.recommendation_reason,
+      is_completed: r.is_completed,
+      ...formatQuestion(r.question, solvedIds),
     }));
 
     return sendJson(res, 200, { success: true, data: result });
