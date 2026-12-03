@@ -1,12 +1,14 @@
 const { readDb, writeDb } = require('../db');
-const { evalDsaCode } = require('../runner');
+const { runCodeAgainstTests } = require('../runner');
 const { getTodayStr, parseBody, parseOptions, sendJson } = require('../utils');
 
 function formatQuestion(q) {
+  const testCases = parseOptions(q.test_cases);
   return {
     ...q,
     options: parseOptions(q.options),
-    test_cases: parseOptions(q.test_cases),
+    test_cases: testCases.filter((tc) => !tc.hidden),
+    totalTestCases: testCases.length,
   };
 }
 
@@ -79,11 +81,18 @@ function registerQuestionRoutes(router) {
 
     let isCorrect = false;
     let executionLogs = [];
+    let testResults = [];
+    let compileError = null;
+    let totalRuntimeMs = 0;
 
     if (question.category === 'DSA') {
-      const dsaResult = evalDsaCode(question.id, submittedCode, language);
+      const testCases = parseOptions(question.test_cases);
+      const dsaResult = await runCodeAgainstTests(language || 'javascript', submittedCode, testCases);
       isCorrect = dsaResult.isCorrect;
       executionLogs = dsaResult.logs;
+      testResults = dsaResult.results;
+      compileError = dsaResult.compileError;
+      totalRuntimeMs = dsaResult.totalRuntimeMs;
     } else {
       const userChoiceIndex = parseInt(selectedOptionIndex, 10);
       const correctChoiceIndex = parseInt(question.correct_option_index, 10);
@@ -150,7 +159,7 @@ function registerQuestionRoutes(router) {
         submitted_code: submittedCode || null,
         selected_option_index: selectedOptionIndex !== undefined ? selectedOptionIndex : null,
         is_correct: 1,
-        execution_time_ms: 0,
+        execution_time_ms: totalRuntimeMs,
         score_earned: question.points,
         solved_date: today,
         created_at: new Date().toISOString(),
@@ -167,6 +176,9 @@ function registerQuestionRoutes(router) {
       success: true,
       data: {
         isCorrect,
+        compileError,
+        results: testResults,
+        totalRuntimeMs,
         logs: executionLogs,
         explanation: question.solution_explanation,
         streakIncremented,

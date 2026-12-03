@@ -6,6 +6,7 @@
   "scripts": {
     "start": "node backend/server.js",
     "seed": "node backend/seed.js",
+    "validate:problems": "node backend/scripts/validateProblems.js",
     "frontend": "npm --prefix frontend run dev",
     "build": "npm --prefix frontend run build"
   },

@@ -1,134 +1,409 @@
-// Temporary runner module during Phase 1 cleanup; replaced in Phase 2 with real OS process execution.
-function evalDsaCode(questionId, submittedCode, lang = 'javascript') {
-  const logs = [];
-  let isCorrect = false;
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawn, spawnSync } = require('child_process');
 
-  if (!submittedCode || submittedCode.trim() === '') {
-    return { isCorrect: false, logs: ['Error: Empty code submitted.'] };
+const TEST_TIMEOUT_MS = 5000;
+const COMPILE_TIMEOUT_MS = 15000;
+const MAX_OUTPUT_BYTES = 64 * 1024;
+
+let cachedHasPrlimit = null;
+function hasPrlimit() {
+  if (cachedHasPrlimit !== null) return cachedHasPrlimit;
+  if (process.platform !== 'linux') {
+    cachedHasPrlimit = false;
+    return false;
   }
-
-  const qId = parseInt(questionId, 10);
-  const language = (lang || 'javascript').toLowerCase();
-  const fnName = qId === 1 ? 'twoSum' : qId === 2 ? 'isPalindrome' : 'lengthOfLongestSubstring';
-  const trimmed = submittedCode.trim();
-
-  if (language === 'javascript') {
-    try {
-      const jsExecutable = `${trimmed};\nreturn typeof ${fnName} !== "undefined" ? ${fnName} : null;`;
-      const userFn = new Function(jsExecutable)();
-      if (userFn && typeof userFn === 'function') {
-        if (qId === 1) {
-          const r1 = userFn([2, 7, 11, 15], 9);
-          const r2 = userFn([3, 2, 4], 6);
-          const r3 = userFn([3, 3], 6);
-          const v1 = Array.isArray(r1) && r1.length === 2 && r1[0] !== r1[1] && ([2, 7, 11, 15][r1[0]] + [2, 7, 11, 15][r1[1]] === 9);
-          const v2 = Array.isArray(r2) && r2.length === 2 && r2[0] !== r2[1] && ([3, 2, 4][r2[0]] + [3, 2, 4][r2[1]] === 6);
-          const v3 = Array.isArray(r3) && r3.length === 2 && r3[0] !== r3[1] && ([3, 3][r3[0]] + [3, 3][r3[1]] === 6);
-          if (v1 && v2 && v3) {
-            return {
-              isCorrect: true,
-              logs: [
-                `Test Case 1 passed: [${r1.join(',')}]`,
-                `Test Case 2 passed: [${r2.join(',')}]`,
-                `Test Case 3 passed: [${r3.join(',')}]`,
-              ],
-            };
-          }
-          return { isCorrect: false, logs: ['Test Case Failed: Invalid indices or incorrect sum returned.'] };
-        }
-        if (qId === 2) {
-          const r1 = userFn('A man, a plan, a canal: Panama');
-          const r2 = userFn('race a car');
-          if (r1 === true && r2 === false) {
-            return { isCorrect: true, logs: ['Test Case 1 passed', 'Test Case 2 passed'] };
-          }
-          return { isCorrect: false, logs: ['Test Case Failed: Expected true for palindrome and false otherwise.'] };
-        }
-        if (qId === 3) {
-          const r1 = userFn('abcabcbb');
-          const r2 = userFn('bbbbb');
-          const r3 = userFn('pwwkew');
-          if (r1 === 3 && r2 === 1 && r3 === 3) {
-            return { isCorrect: true, logs: ['Test Case 1 passed', 'Test Case 2 passed', 'Test Case 3 passed'] };
-          }
-          return { isCorrect: false, logs: ['Test Case Failed: Incorrect longest substring length returned.'] };
-        }
-        return { isCorrect: true, logs: ['Code executed successfully.'] };
-      }
-      return { isCorrect: false, logs: [`JavaScript Syntax Error: Function '${fnName}' is not defined.`] };
-    } catch (err) {
-      return { isCorrect: false, logs: [`JavaScript Syntax Error: ${err.message}`] };
-    }
-  }
-
-  if (qId === 1) {
-    const isDummy =
-      trimmed.includes('return [0, 0]') ||
-      trimmed.includes('return [0,0]') ||
-      trimmed.includes('return null') ||
-      trimmed.includes('return -1') ||
-      trimmed.includes('return 0;') ||
-      trimmed.includes('return NULL;') ||
-      trimmed.includes('return {};') ||
-      trimmed.includes('return new int[]{};') ||
-      !trimmed.includes('return');
-
-    const hasLogic =
-      (trimmed.includes('for') || trimmed.includes('while') || trimmed.includes('in') || trimmed.includes('map') || trimmed.includes('dict') || trimmed.includes('enumerate') || trimmed.includes('seen')) &&
-      (trimmed.includes('target') || trimmed.includes('nums') || trimmed.includes('diff') || trimmed.includes('+') || trimmed.includes('-'));
-
-    if (!isDummy && hasLogic) {
-      isCorrect = true;
-      logs.push(`${language.toUpperCase()}: All test cases passed.`);
-    } else {
-      logs.push('Test Case Failed: Solution returned empty output or lacks two-sum logic.');
-    }
-  } else if (qId === 2) {
-    const isDummy =
-      (trimmed.endsWith('return true;') && trimmed.length < 50) ||
-      (trimmed.endsWith('return false;') && trimmed.length < 50) ||
-      trimmed.includes('return null') ||
-      !trimmed.includes('return');
-    const hasLogic =
-      trimmed.includes('lower') ||
-      trimmed.includes('isalnum') ||
-      trimmed.includes('replace') ||
-      trimmed.includes('reverse') ||
-      trimmed.includes('tolower') ||
-      trimmed.includes('while') ||
-      trimmed.includes('for') ||
-      trimmed.includes('left') ||
-      trimmed.includes('right') ||
-      trimmed.includes('==');
-
-    if (!isDummy && hasLogic) {
-      isCorrect = true;
-      logs.push(`${language.toUpperCase()}: All test cases passed.`);
-    } else {
-      logs.push('Test Case Failed: Solution returned constant boolean instead of palindrome logic.');
-    }
-  } else if (qId === 3) {
-    const isDummy =
-      (trimmed.includes('return 0;') && trimmed.length < 50) ||
-      trimmed.includes('return -1') ||
-      trimmed.includes('return null') ||
-      !trimmed.includes('return');
-    const hasSlidingWindow =
-      (trimmed.includes('for') || trimmed.includes('while') || trimmed.includes('in')) &&
-      (trimmed.includes('seen') || trimmed.includes('set') || trimmed.includes('map') || trimmed.includes('HashSet') || trimmed.includes('unordered_set') || trimmed.includes('max') || trimmed.includes('len'));
-
-    if (!isDummy && hasSlidingWindow) {
-      isCorrect = true;
-      logs.push(`${language.toUpperCase()}: All test cases passed.`);
-    } else {
-      logs.push('Test Case Failed: Solution returned constant length or missing sliding window structure.');
-    }
-  } else {
-    isCorrect = true;
-    logs.push(`${language.toUpperCase()}: Code executed successfully.`);
-  }
-
-  return { isCorrect, logs };
+  const res = spawnSync('which', ['prlimit'], { encoding: 'utf-8' });
+  cachedHasPrlimit = res.status === 0;
+  return cachedHasPrlimit;
 }
 
-module.exports = { evalDsaCode };
+function isRunnableExecutable(binPath, args = ['--version']) {
+  try {
+    const res = spawnSync(binPath, args, { timeout: 3000, windowsHide: true, encoding: 'utf-8' });
+    return !res.error && res.status === 0;
+  } catch {
+    return false;
+  }
+}
+
+const resolvedBinCache = {};
+
+function resolvePythonBin() {
+  if (resolvedBinCache.python) return resolvedBinCache.python;
+  const candidates = [];
+  if (process.env.PYTHON_BIN) candidates.push(process.env.PYTHON_BIN);
+
+  if (process.platform === 'win32') {
+    const userProfile = process.env.USERPROFILE || '';
+    candidates.push(
+      path.join(userProfile, 'anaconda3', 'python.exe'),
+      path.join(userProfile, 'miniconda3', 'python.exe'),
+      'python',
+      'python3'
+    );
+  } else {
+    candidates.push('python3', 'python');
+  }
+
+  for (const cand of candidates) {
+    if (cand && isRunnableExecutable(cand, ['--version'])) {
+      resolvedBinCache.python = cand;
+      return cand;
+    }
+  }
+  return process.platform === 'win32' ? 'python' : 'python3';
+}
+
+function resolveJavaBins() {
+  if (resolvedBinCache.java) return resolvedBinCache.java;
+  const javaHome = process.env.JAVA_HOME;
+  if (javaHome) {
+    const javac = path.join(javaHome, 'bin', process.platform === 'win32' ? 'javac.exe' : 'javac');
+    const java = path.join(javaHome, 'bin', process.platform === 'win32' ? 'java.exe' : 'java');
+    if (isRunnableExecutable(javac, ['-version'])) {
+      resolvedBinCache.java = { javac, java };
+      return resolvedBinCache.java;
+    }
+  }
+
+  if (process.env.JAVAC_BIN && process.env.JAVA_BIN) {
+    resolvedBinCache.java = { javac: process.env.JAVAC_BIN, java: process.env.JAVA_BIN };
+    return resolvedBinCache.java;
+  }
+
+  if (process.platform === 'win32') {
+    const javaRoot = 'C:\\Program Files\\Java';
+    if (fs.existsSync(javaRoot)) {
+      const dirs = fs.readdirSync(javaRoot).filter((d) => d.startsWith('jdk')).sort().reverse();
+      for (const dir of dirs) {
+        const javac = path.join(javaRoot, dir, 'bin', 'javac.exe');
+        const java = path.join(javaRoot, dir, 'bin', 'java.exe');
+        if (fs.existsSync(javac) && isRunnableExecutable(javac, ['-version'])) {
+          resolvedBinCache.java = { javac, java };
+          return resolvedBinCache.java;
+        }
+      }
+    }
+  }
+
+  resolvedBinCache.java = { javac: 'javac', java: 'java' };
+  return resolvedBinCache.java;
+}
+
+function killProcessTree(child) {
+  if (!child || !child.pid) return;
+  try {
+    if (process.platform === 'win32') {
+      spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true });
+    } else {
+      process.kill(-child.pid, 'SIGKILL');
+    }
+  } catch {
+    try {
+      child.kill('SIGKILL');
+    } catch {
+      // ignore already exited
+    }
+  }
+}
+
+function spawnWithLimits(cmd, args, { cwd, stdin = '', timeoutMs = TEST_TIMEOUT_MS }) {
+  return new Promise((resolve) => {
+    const start = Date.now();
+    let stdout = '';
+    let stderr = '';
+    let outputBytes = 0;
+    let settled = false;
+    let timedOut = false;
+    let outputExceeded = false;
+
+    const child = spawn(cmd, args, {
+      cwd,
+      stdio: ['pipe', 'pipe', 'pipe'],
+      detached: process.platform !== 'win32',
+      windowsHide: true,
+    });
+
+    const timer = setTimeout(() => {
+      if (settled) return;
+      timedOut = true;
+      killProcessTree(child);
+    }, timeoutMs);
+
+    const onChunk = (target, chunk) => {
+      outputBytes += chunk.length;
+      if (outputBytes > MAX_OUTPUT_BYTES) {
+        if (!outputExceeded) {
+          outputExceeded = true;
+          killProcessTree(child);
+        }
+        return;
+      }
+      if (target === 'stdout') stdout += chunk.toString('utf-8');
+      else stderr += chunk.toString('utf-8');
+    };
+
+    child.stdout.on('data', (chunk) => onChunk('stdout', chunk));
+    child.stderr.on('data', (chunk) => onChunk('stderr', chunk));
+
+    child.on('error', (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({
+        exitCode: -1,
+        stdout,
+        stderr: err.code === 'ENOENT' ? `Runtime or compiler not found: ${cmd}` : err.message,
+        runtimeMs: Date.now() - start,
+        timedOut: false,
+        outputExceeded: false,
+        spawnError: err,
+      });
+    });
+
+    child.on('close', (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({
+        exitCode: code,
+        stdout,
+        stderr,
+        runtimeMs: Date.now() - start,
+        timedOut,
+        outputExceeded,
+        spawnError: null,
+      });
+    });
+
+    try {
+      child.stdin.on('error', () => {});
+      child.stdin.end(stdin || '');
+    } catch {
+      // ignore closed stdin
+    }
+  });
+}
+
+function wrapWithMemoryLimit(cmd, args, language) {
+  if (!hasPrlimit()) return { cmd, args };
+
+  // JVM and V8 reserve large virtual address pools, so use prlimit for native/Python processes
+  // and language-specific heap flags for Java/Node.
+  if (language === 'python' || language === 'c' || language === 'cpp') {
+    return {
+      cmd: 'prlimit',
+      args: ['--as=268435456', '--', cmd, ...args],
+    };
+  }
+  return { cmd, args };
+}
+
+function normalizeOutput(text) {
+  return String(text || '')
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .map((line) => line.trimEnd())
+    .join('\n')
+    .trimEnd();
+}
+
+async function prepareExecution(language, code, tmpDir) {
+  const lang = (language || '').toLowerCase();
+
+  if (lang === 'python') {
+    const file = path.join(tmpDir, 'main.py');
+    fs.writeFileSync(file, code, 'utf-8');
+    const pythonBin = resolvePythonBin();
+    return { runSpec: wrapWithMemoryLimit(pythonBin, [file], 'python'), compileError: null };
+  }
+
+  if (lang === 'javascript') {
+    const file = path.join(tmpDir, 'main.js');
+    fs.writeFileSync(file, code, 'utf-8');
+    return {
+      runSpec: { cmd: process.execPath, args: ['--max-old-space-size=256', file] },
+      compileError: null,
+    };
+  }
+
+  if (lang === 'java') {
+    const file = path.join(tmpDir, 'Main.java');
+    fs.writeFileSync(file, code, 'utf-8');
+    const { javac, java } = resolveJavaBins();
+    const compileRes = await spawnWithLimits(javac, [file], {
+      cwd: tmpDir,
+      timeoutMs: COMPILE_TIMEOUT_MS,
+    });
+    if (compileRes.spawnError || compileRes.exitCode !== 0 || compileRes.timedOut) {
+      return {
+        runSpec: null,
+        compileError: compileRes.timedOut
+          ? 'Compilation timed out.'
+          : (compileRes.stderr || compileRes.stdout || 'Java compilation failed.').trim(),
+      };
+    }
+    return {
+      runSpec: { cmd: java, args: ['-Xmx256m', '-cp', tmpDir, 'Main'] },
+      compileError: null,
+    };
+  }
+
+  if (lang === 'cpp' || lang === 'c') {
+    const isCpp = lang === 'cpp';
+    const srcFile = path.join(tmpDir, isCpp ? 'main.cpp' : 'main.c');
+    const outFile = path.join(tmpDir, process.platform === 'win32' ? 'main.exe' : 'main');
+    fs.writeFileSync(srcFile, code, 'utf-8');
+
+    const compiler = isCpp
+      ? (process.env.GPP_BIN || 'g++')
+      : (process.env.GCC_BIN || 'gcc');
+    const compilerArgs = isCpp
+      ? ['-O2', '-std=c++17', srcFile, '-o', outFile]
+      : ['-O2', '-std=c11', srcFile, '-o', outFile];
+
+    const compileRes = await spawnWithLimits(compiler, compilerArgs, {
+      cwd: tmpDir,
+      timeoutMs: COMPILE_TIMEOUT_MS,
+    });
+    if (compileRes.spawnError || compileRes.exitCode !== 0 || compileRes.timedOut) {
+      return {
+        runSpec: null,
+        compileError: compileRes.timedOut
+          ? 'Compilation timed out.'
+          : (compileRes.stderr || compileRes.stdout || `${lang.toUpperCase()} compilation failed.`).trim(),
+      };
+    }
+    return { runSpec: wrapWithMemoryLimit(outFile, [], lang), compileError: null };
+  }
+
+  return { runSpec: null, compileError: `Unsupported language: ${language}` };
+}
+
+async function runCodeAgainstTests(language, code, testCases) {
+  const supported = ['python', 'javascript', 'java', 'cpp', 'c'];
+  const lang = (language || '').toLowerCase();
+
+  if (!supported.includes(lang)) {
+    return {
+      isCorrect: false,
+      compileError: `Unsupported language: ${language}`,
+      results: [],
+      logs: [`Unsupported language: ${language}`],
+      totalRuntimeMs: 0,
+    };
+  }
+
+  if (!code || typeof code !== 'string' || code.trim() === '') {
+    return {
+      isCorrect: false,
+      compileError: 'Submitted code is empty.',
+      results: [],
+      logs: ['Error: Submitted code is empty.'],
+      totalRuntimeMs: 0,
+    };
+  }
+
+  if (!Array.isArray(testCases) || testCases.length === 0) {
+    return {
+      isCorrect: false,
+      compileError: 'No test cases configured for this problem.',
+      results: [],
+      logs: ['Error: No test cases configured for this problem.'],
+      totalRuntimeMs: 0,
+    };
+  }
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'campusedge-run-'));
+  try {
+    const { runSpec, compileError } = await prepareExecution(lang, code, tmpDir);
+    if (compileError) {
+      return {
+        isCorrect: false,
+        compileError,
+        results: [],
+        logs: [`Compile Error:\n${compileError}`],
+        totalRuntimeMs: 0,
+      };
+    }
+
+    const results = [];
+    const logs = [];
+    let allPassed = true;
+    let totalRuntimeMs = 0;
+
+    for (let i = 0; i < testCases.length; i += 1) {
+      const tc = testCases[i];
+      const execRes = await spawnWithLimits(runSpec.cmd, runSpec.args, {
+        cwd: tmpDir,
+        stdin: tc.input,
+        timeoutMs: TEST_TIMEOUT_MS,
+      });
+
+      totalRuntimeMs += execRes.runtimeMs;
+
+      const expected = normalizeOutput(tc.output);
+      const actual = normalizeOutput(execRes.stdout);
+      let passed = false;
+      let error = '';
+
+      if (execRes.timedOut) {
+        error = `Time Limit Exceeded (${TEST_TIMEOUT_MS} ms)`;
+      } else if (execRes.outputExceeded) {
+        error = 'Output Limit Exceeded (64 KB)';
+      } else if (execRes.spawnError || execRes.exitCode !== 0) {
+        error = (execRes.stderr || `Process exited with code ${execRes.exitCode}`).trim();
+      } else if (actual === expected) {
+        passed = true;
+      } else {
+        error = 'Wrong Answer';
+      }
+
+      if (!passed) allPassed = false;
+
+      const item = {
+        index: i + 1,
+        hidden: Boolean(tc.hidden),
+        passed,
+        runtimeMs: execRes.runtimeMs,
+        stderr: execRes.stderr ? execRes.stderr.trim() : '',
+        error,
+      };
+
+      if (!tc.hidden) {
+        item.input = tc.input;
+        item.expectedOutput = expected;
+        item.actualOutput = actual;
+      }
+
+      results.push(item);
+
+      const label = tc.hidden ? `Test ${i + 1} (Hidden)` : `Test ${i + 1}`;
+      if (passed) {
+        logs.push(`PASS ${label} (${execRes.runtimeMs} ms)`);
+      } else {
+        const detail = error || item.stderr || 'Failed';
+        logs.push(`FAIL ${label} (${execRes.runtimeMs} ms): ${detail}`);
+      }
+    }
+
+    return {
+      isCorrect: allPassed,
+      compileError: null,
+      results,
+      logs,
+      totalRuntimeMs,
+    };
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+module.exports = {
+  runCodeAgainstTests,
+  normalizeOutput,
+  TEST_TIMEOUT_MS,
+  MAX_OUTPUT_BYTES,
+};
