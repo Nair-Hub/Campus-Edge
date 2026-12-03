@@ -1,0 +1,19 @@
+{
+  "name": "placement-prep-platform",
+  "version": "1.0.0",
+  "description": "AI-Powered Placement Prep Platform combining LeetCode DSA solving and IndiaBIX Aptitude tests.",
+  "main": "backend/server.js",
+  "scripts": {
+    "start": "node backend/server.js",
+    "frontend": "cd frontend && npm run dev"
+  },
+  "keywords": [
+    "placement-prep",
+    "dsa",
+    "aptitude",
+    "leetcode",
+    "indiabix"
+  ],
+  "author": "",
+  "license": "ISC"
+}
